@@ -38,7 +38,7 @@ def feedback(prompt:str)->str:
     client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
     grounding_search = types.Tool(google_search=types.GoogleSearch())
     config = types.GenerateContentConfig(
-        system=system_prompt,
+        system_instruction=system_prompt,
         tools=[grounding_search]
     )
     response = client.models.generate_content(
