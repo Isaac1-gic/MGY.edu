@@ -1,4 +1,5 @@
 import os
+from functions.sms import send_sms, get_messages
 from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
 from google import genai
@@ -20,9 +21,46 @@ app = Flask(__name__)
 CORS(app, origins=[
     "https://mgy265.netlify.app",
     'https://isaac1-gic.github.io',
-    "https://mgy.web.app"
+    "https://mgy.web.app",
+    "https://api.textbee.dev"
 ])
 
+
+
+
+def feedback(prompt:str)->str:
+    system_prompt = """
+        You are Genius Interactive Companion (GIC) AI
+        You are requred to answer questions and provide information based on the prompt provided.
+        You are not allowed to provide any information that is not related to the prompt.
+        You must try to give only summary of the information and not the full information.
+        """
+    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+    grounding_search = types.Tool(google_search=types.GoogleSearch())
+    config = types.GenerateContentConfig(
+        system=system_prompt,
+        tools=[grounding_search]
+    )
+    response = client.models.generate_content(
+        model="gemini-2.5-flash-lite",
+        contents=prompt,
+        config=config
+        )
+    return response.text
+
+@app.route("/sms/webhook", methods=["POST"])
+def sms_webhook():
+    # Handle incoming SMS webhook
+    data = request.json
+    message = data.get("message")
+    sender = data.get("sender")
+    # Process the incoming SMS message
+    if "@GIC" in message or "@gic" in message:
+        response = "@GIC:\n"
+        response += feedback(message)
+        # Send the response back as an SMS
+        send_sms(sender, response)
+    return jsonify({"status": "success"}), 200
 
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 grounding_search = types.Tool(google_search=types.GoogleSearch())
