@@ -1,4 +1,4 @@
-import os
+import os, shelve
 from functions.sms import send_sms, get_messages
 from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
@@ -28,7 +28,8 @@ CORS(app, origins=[
 
 
 
-def feedback(prompt:str)->str:
+def feedback(prompt:str,chat:list)->str:
+    chat.append(types.Content(role="user",parts=[types.Part(text=prompt)]))
     system_prompt = """
         You are Genius Interactive Companion (GIC) AI
         You are requred to answer questions and provide information based on the prompt provided.
@@ -43,10 +44,22 @@ def feedback(prompt:str)->str:
     )
     response = client.models.generate_content(
         model="gemini-2.5-flash-lite",
-        contents=prompt,
+        contents=chat,
         config=config
         )
+    chat.append(types.Content(role="model",parts=[types.Part(text=response.text)]))
     return response.text
+
+def load(store_id):
+    with shelve.open('my_files') as shelf:
+        val = shelf.get(store_id, None)
+        if len(val) > 20:
+            return val[-20:]
+        return val
+
+def save(store_id, data):
+    with shelve.open('my_files') as shelf:
+        shelf[store_id] = data
 
 @app.route("/sms/webhook", methods=["POST"])
 def sms_webhook():
@@ -56,8 +69,11 @@ def sms_webhook():
     sender = data.get("sender")
     # Process the incoming SMS message
     if "@GIC" in message or "@gic" in message:
-        response = "@GIC:\n"
-        response += feedback(message)
+        chat = load(sender) or []
+        response = "@GIC↖₳↟↗:\n"
+        response += feedback(message,chat)
+        response += "\n©MGY2026"
+        save(sender,chat)
         # Send the response back as an SMS
         send_sms(sender, response)
     return jsonify({"status": "success"}), 200
