@@ -65,13 +65,14 @@ def sms_webhook():
     data = request.json
     message = data.get("message")
     sender = data.get("sender")
-    print(data)
+    #print(data)
     # Process the incoming SMS message
     if "@GIC" in message or "@gic" in message:
         chat = load(sender) or []
         if len(chat) > 20:
             chat = chat[-20:]
-        response = "@GIC↖₳↟↗:\n"
+        print(chat)
+        response = "@GIC_₳↟:\n"
         response += feedback(message,chat)
         response += "\n©MGY2026"
         save(sender,chat)
