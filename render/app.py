@@ -53,8 +53,6 @@ def feedback(prompt:str,chat:list)->str:
 def load(store_id):
     with shelve.open('my_files') as shelf:
         val = shelf.get(store_id, None)
-        if len(val) > 20:
-            return val[-20:]
         return val
 
 def save(store_id, data):
@@ -71,6 +69,8 @@ def sms_webhook():
     # Process the incoming SMS message
     if "@GIC" in message or "@gic" in message:
         chat = load(sender) or []
+        if len(chat) > 20:
+            chat = chat[-20:]
         response = "@GIC↖₳↟↗:\n"
         response += feedback(message,chat)
         response += "\n©MGY2026"
