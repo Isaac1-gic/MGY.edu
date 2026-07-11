@@ -67,7 +67,7 @@ def sms_webhook():
     sender = data.get("sender")
     #print(data)
     # Process the incoming SMS message
-    if "@GIC" in message or "@gic" in message:
+    if ("@GIC" in message or "@gic" in message) and "@PC" in message :
         chat = load(sender) or []
         if len(chat) > 20:
             chat = chat[-20:]
