@@ -43,7 +43,7 @@ def feedback(prompt:str,chat:list)->str:
         tools=[grounding_search]
     )
     response = client.models.generate_content(
-        model="gemini-2.5-flash-lite",
+        model="gemini-3.5-flash-lite",
         contents=chat,
         config=config
         )
@@ -863,7 +863,7 @@ def microsoft_office_lessons():
     syt_inst = data.get("instructions", '\n')
     if not isinstance(user_message,int):
         return
-    model = data.get("model", "gemini-2.5-flash-lite")
+    model = data.get("model", "gemini-3.5-flash-lite")
     img = data.get("img_url", False)
     contents = [user_message]
     filledlist = []
@@ -975,7 +975,7 @@ def ask_gemini():
         # Get the JSON data sent from your Netlify frontend
         data = request.json
         user_message = data.get("message", "Hello")
-        model = data.get("model", "gemini-2.5-flash-lite")
+        model = data.get("model", "gemini-3.5-flash-lite")
         img = data.get("img_url", False)
         contents = [user_message]
         filledlist = []
