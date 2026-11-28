@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#063f36">
+    <meta name="description" content="MGY course application form">
+    <title>Course Application | MGY</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/course-application.css') }}">
+    <script src="{{ url_for('static', filename='js/course-application.js') }}" defer></script>
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="https://mgy.web.app" aria-label="MGY home">
+            <span class="brand-mark" aria-hidden="true">MGY</span>
+            <span class="brand-copy">
+                <strong>Malawian Genius Youth</strong>
+                <small>Learn. Build. Innovate.</small>
+            </span>
+        </a>
+        <a class="back-link" href="https://mgy.web.app">Back to MGY</a>
+    </header>
+
+    <main class="page-shell">
+        <section class="intro" aria-labelledby="page-title">
+            <p class="eyebrow">MGY LEARNING PROGRAMMES</p>
+            <h1 id="page-title">Course application</h1>
+            <p class="intro-text">Complete the form below to apply for an MGY course. Review the course expectations and rules before submitting your application.</p>
+            <div class="notice" role="note">
+                <span class="notice-icon" aria-hidden="true">i</span>
+                <p><strong>Note:</strong> Only few hardworking students will be taken into MGY family.</p>
+            </div>
+        </section>
+
+        <form id="courseApplicationForm" novalidate>
+            <section class="form-section" aria-labelledby="course-section-title">
+                <div class="section-heading">
+                    <span class="section-number">01</span>
+                    <div>
+                        <h2 id="course-section-title">Course selection</h2>
+                        <p>Tell us which course you want to join.</p>
+                    </div>
+                </div>
+                <div class="field-grid">
+                    <div class="field full-width">
+                        <label for="courseName">Course name <span class="required">*</span></label>
+                        <input id="courseName" name="courseName" type="text" placeholder="Enter the course name" required maxlength="120" autocomplete="off">
+                        <input id="courseId" name="courseId" type="hidden">
+                        <small class="field-hint">The MGY course page can prefill this field using the course name and ID.</small>
+                    </div>
+                    <div class="field">
+                        <label for="courseCode">Course code <span class="optional">(optional)</span></label>
+                        <input id="courseCode" name="courseCode" type="text" placeholder="e.g. WEB-101" maxlength="40">
+                    </div>
+                    <div class="field">
+                        <label for="learningMode">Preferred learning mode</label>
+                        <select id="learningMode" name="learningMode">
+                            <option value="Online">Online</option>
+                            <option value="In-person">In-person</option>
+                            <option value="Hybrid">Hybrid</option>
+                            <option value="No preference">No preference</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="personal-section-title">
+                <div class="section-heading">
+                    <span class="section-number">02</span>
+                    <div>
+                        <h2 id="personal-section-title">Applicant information</h2>
+                        <p>Provide accurate contact and personal details.</p>
+                    </div>
+                </div>
+                <div class="field-grid">
+                    <div class="field full-width">
+                        <label for="fullName">Full name <span class="required">*</span></label>
+                        <input id="fullName" name="fullName" type="text" placeholder="As you would like it recorded" autocomplete="name" required maxlength="120">
+                    </div>
+                    <div class="field">
+                        <label for="email">Email address <span class="required">*</span></label>
+                        <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required maxlength="160">
+                    </div>
+                    <div class="field">
+                        <label for="age">Age <span class="required">*</span></label>
+                        <input id="age" name="age" type="number" min="1" max="120" step="1" placeholder="Your age" required inputmode="numeric">
+                        <small class="field-hint">Applicants below 18 will be asked for parent or guardian details.</small>
+                    </div>
+                    <div class="field phone-field">
+                        <label for="countryCode">Phone number <span class="required">*</span></label>
+                        <div class="phone-inputs">
+                            <input id="countryCode" name="countryCode" type="text" value="+265" aria-label="Country calling code" required maxlength="6" inputmode="tel">
+                            <input id="phoneNumber" name="phoneNumber" type="tel" placeholder="Phone number" autocomplete="tel-national" required maxlength="25" inputmode="tel">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="district">District / city <span class="optional">(optional)</span></label>
+                        <input id="district" name="district" type="text" placeholder="e.g. Lilongwe" autocomplete="address-level2" maxlength="80">
+                    </div>
+                    <div class="field">
+                        <label for="country">Country</label>
+                        <input id="country" name="country" type="text" value="Malawi" autocomplete="country-name" maxlength="80">
+                    </div>
+                </div>
+
+                <div id="guardianSection" class="conditional-panel" hidden>
+                    <div class="conditional-title">
+                        <span aria-hidden="true">↳</span>
+                        <div>
+                            <strong>Parent / guardian information</strong>
+                            <p>Required because the applicant is under 18.</p>
+                        </div>
+                    </div>
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="guardianName">Parent / guardian full name <span class="required">*</span></label>
+                            <input id="guardianName" name="guardianName" type="text" maxlength="120">
+                        </div>
+                        <div class="field">
+                            <label for="guardianPhone">Parent / guardian phone <span class="required">*</span></label>
+                            <input id="guardianPhone" name="guardianPhone" type="tel" maxlength="30" inputmode="tel">
+                        </div>
+                    </div>
+                    <label class="check-row guardian-consent-row" for="guardianConsent">
+                        <input id="guardianConsent" name="guardianConsent" type="checkbox" value="true">
+                        <span>I confirm that my parent or guardian has given permission for me to apply.</span>
+                    </label>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="education-section-title">
+                <div class="section-heading">
+                    <span class="section-number">03</span>
+                    <div>
+                        <h2 id="education-section-title">Education and experience</h2>
+                        <p>Help us understand your current learning background.</p>
+                    </div>
+                </div>
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="educationLevel">Highest education level <span class="required">*</span></label>
+                        <select id="educationLevel" name="educationLevel" required>
+                            <option value="">Select your level</option>
+                            <option>Secondary</option>
+                            <option>MSCE</option>
+                            <option>Undergraduate</option>
+                            <option>Postgraduate</option>
+                            <option>Other</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="institution">School / institution <span class="optional">(optional)</span></label>
+                        <input id="institution" name="institution" type="text" maxlength="140" placeholder="Current or most recent institution">
+                    </div>
+                    <div class="field full-width">
+                        <label for="experience">Relevant knowledge or experience <span class="optional">(optional)</span></label>
+                        <textarea id="experience" name="experience" rows="4" maxlength="1200" placeholder="Mention any related subjects, projects, skills or experience."></textarea>
+                        <small class="field-hint char-count" data-count-for="experience">0 / 1200</small>
+                    </div>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="motivation-section-title">
+                <div class="section-heading">
+                    <span class="section-number">04</span>
+                    <div>
+                        <h2 id="motivation-section-title">Your application statement</h2>
+                        <p>Explain why you are applying and what you hope to achieve.</p>
+                    </div>
+                </div>
+                <div class="field-grid single-column">
+                    <div class="field">
+                        <label for="motivation">Why do you want to join this course? <span class="required">*</span></label>
+                        <textarea id="motivation" name="motivation" rows="5" required minlength="30" maxlength="2000" placeholder="Describe your interest in this course and why it matters to you."></textarea>
+                        <small class="field-hint char-count" data-count-for="motivation">0 / 2000 (minimum 30 characters)</small>
+                    </div>
+                    <div class="field">
+                        <label for="goals">What do you plan to do with the knowledge you gain? <span class="optional">(optional)</span></label>
+                        <textarea id="goals" name="goals" rows="4" maxlength="1500" placeholder="Tell us about your learning, career, community or project goals."></textarea>
+                        <small class="field-hint char-count" data-count-for="goals">0 / 1500</small>
+                    </div>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="availability-section-title">
+                <div class="section-heading">
+                    <span class="section-number">05</span>
+                    <div>
+                        <h2 id="availability-section-title">Availability and access</h2>
+                        <p>Let us know how you expect to participate.</p>
+                    </div>
+                </div>
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="hoursPerWeek">Time available each week</label>
+                        <select id="hoursPerWeek" name="hoursPerWeek">
+                            <option value="">Select available time</option>
+                            <option>1–2 hours</option>
+                            <option>3–5 hours</option>
+                            <option>6–8 hours</option>
+                            <option>9–12 hours</option>
+                            <option>More than 12 hours</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="deviceAccess">Device you will use</label>
+                        <select id="deviceAccess" name="deviceAccess">
+                            <option value="">Select a device</option>
+                            <option>Smartphone</option>
+                            <option>Tablet</option>
+                            <option>Laptop</option>
+                            <option>Desktop computer</option>
+                            <option>Shared device</option>
+                            <option>Other</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="internetAccess">Internet access</label>
+                        <select id="internetAccess" name="internetAccess">
+                            <option value="">Select access level</option>
+                            <option>Reliable most of the time</option>
+                            <option>Sometimes limited or unstable</option>
+                            <option>Limited access</option>
+                            <option>Mostly offline</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="contactPreference">Preferred contact method</label>
+                        <select id="contactPreference" name="contactPreference">
+                            <option value="Email">Email</option>
+                            <option value="Phone call">Phone call</option>
+                            <option value="SMS">SMS</option>
+                            <option value="WhatsApp">WhatsApp</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <section class="form-section rules-section" aria-labelledby="rules-section-title">
+                <div class="section-heading">
+                    <span class="section-number">06</span>
+                    <div>
+                        <h2 id="rules-section-title">Rules and regulations</h2>
+                        <p>Read these expectations before submitting your application.</p>
+                    </div>
+                </div>
+                <div class="policy-draft-note">
+                    <strong>Read carefully so that nothing will go against you.</strong>
+                </div>
+                <div class="rules-list">
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">01</span>
+                        <div><h3>Honesty and accurate information</h3><p>Applicants must provide truthful information. False, misleading or impersonated applications may be rejected.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">02</span>
+                        <div><h3>Respectful participation</h3><p>Students are expected to communicate respectfully with instructors, administrators and other learners. Harassment, discrimination, threats and abusive conduct are not acceptable.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">03</span>
+                        <div><h3>Attendance and course work</h3><p>Students should make a reasonable effort to attend learning activities, complete assigned work and communicate when they cannot participate.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">04</span>
+                        <div><h3>Academic integrity</h3><p>Submitted work should represent the student's own effort. Any use of external sources or AI assistance must follow the instructions given by the course facilitator.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">05</span>
+                        <div><h3>Responsible use of MGY resources</h3><p>Course materials, accounts and communication spaces must be used for learning and other authorised MGY activities. Students must not attempt to disrupt, damage or gain unauthorised access to systems.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">06</span>
+                        <div><h3>Privacy and safety</h3><p>Students should protect their login details and respect other people's personal information. Private messages, images or contact details must not be shared without permission.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">07</span>
+                        <div><h3>Breaches and consequences</h3><p>Reported concerns may be reviewed by MGY administrators. Depending on the approved MGY policy and seriousness of the issue, responses may include guidance, a warning, suspension or removal from a course.</p></div>
+                    </article>
+                    <article class="rule-item fee-rule-item">
+                        <span class="rule-icon" aria-hidden="true">08</span>
+                        <div>
+                            <h3>Course fees, examinations and penalties</h3>
+                            <div class="fee-details">
+                                <p><strong>MGY courses are free.</strong> Students do not pay tuition or course-access fees. Do not pay anyone for access to MGY lessons. The only payments are the examination fees and penalties explained below.</p>
+                                <ul>
+                                    <li><strong>Examination fee:</strong> K2,000 for each examination.</li>
+                                    <li><strong>Missed lesson penalty:</strong> K500 for each scheduled lesson a student fails to attend.</li>
+                                    <li><strong>Late assessment penalty:</strong> K500 for each assessment submitted after its stated deadline. Each missed lesson and each late assessment is a separate incident and attracts its own K500 penalty.</li>
+                                    <li><strong>Supplementary examination:</strong> A student who scores 50% or below in an examination must pay K2,500 to sit for the supplementary examination.</li>
+                                </ul>
+                                <p><strong>If the supplementary examination is also failed:</strong> The student must either wait for the next intake to repeat the course, or stop attending lessons temporarily and study the course material independently. When adequately prepared, the student may request to rejoin the examination process at a fee of K2,000 for each examination.</p>
+                                <p>A student rejoining through this arrangement is responsible for independently studying all lessons covered during their absence, including content taught to the next intake. They should make sure they have caught up before requesting a rejoining examination.</p>
+                                <p><strong>Use of payments:</strong> All examination fees and penalties collected are used to support the availability and continued delivery of MGY lessons and learning activities.</p>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+
+                <div class="agreement-box">
+                    <h3>Applicant confirmation</h3>
+                    <label class="check-row" for="agreeRules">
+                        <input id="agreeRules" name="agreeRules" type="checkbox" value="true" required>
+                        <span>I have read and agree to follow the course rules and regulations shown above. <span class="required">*</span></span>
+                    </label>
+                    <label class="check-row" for="agreeFees">
+                        <input id="agreeFees" name="agreeFees" type="checkbox" value="true" required>
+                        <span>I have read and understood the course fees, examination fees and penalties, including the separate K500 penalty for each missed lesson and each late assessment. <span class="required">*</span></span>
+                    </label>
+                    <label class="check-row" for="confirmTruth">
+                        <input id="confirmTruth" name="confirmTruth" type="checkbox" value="true" required>
+                        <span>I confirm that the information in this application is accurate and complete to the best of my knowledge. <span class="required">*</span></span>
+                    </label>
+                    <label class="check-row" for="agreeContact">
+                        <input id="agreeContact" name="agreeContact" type="checkbox" value="true" required>
+                        <span>I understand MGY may use the contact details I provided to communicate with me about this application and course. <span class="required">*</span></span>
+                    </label>
+                </div>
+            </section>
+
+            <div class="form-actions">
+                <p><span class="required">*</span> Required fields</p>
+                <button class="primary-button" type="submit">Submit application</button>
+                <button class="secondary-button" type="reset">Clear form</button>
+            </div>
+            <p id="formMessage" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+
+        <section id="jsonResult" class="result-section" aria-labelledby="result-title" hidden>
+            <div class="result-heading">
+                <div>
+                    <p class="eyebrow">APPLICATION DATA</p>
+                    <h2 id="result-title">Your application has been sent</h2>
+                    <p>The form data has been uploaded. Do not send another one to avoid disqualification.</p>
+                </div>
+                <span class="ready-mark" aria-hidden="true">✓</span>
+            </div>
+            <label for="jsonOutput">JSON preview</label>
+            <textarea id="jsonOutput" class="json-output" rows="18" readonly spellcheck="false"></textarea>
+            <div class="result-actions">
+                <button  class="primary-button" type="button"><a class="back-link" href="https://mgy.web.app">Back to MGY</a></button>
+                <button id="copyJsonButton" class="primary-button" type="button">Copy JSON</button>
+                <button id="downloadJsonButton" class="secondary-button" type="button">Download .json</button>
+            </div>
+            <p id="resultMessage" class="form-message" role="status" aria-live="polite"></p>
+        </section>
+
+        <footer class="site-footer">
+            <span>MGY · Malawian Genius Youth</span>
+            <span>Course application template</span>
+        </footer>
+    </main>
+</body>
+</html>
