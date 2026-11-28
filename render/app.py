@@ -94,7 +94,7 @@ def login():
     data = request.json
     username = data.get('username')
     password = data.get('password')
-    notnew = data.get('notnew', False)
+    old = data.get('old')
     if not username or not password:
         return (jsonify({'error': 'Missing username or password'}), 400)
     mapping = {'.': 'mgyDOT', '#': 'mgyHASH', '$': 'mgyCASH', '[': 'mgyOBR', ']': 'mgyCBR'}
@@ -104,7 +104,7 @@ def login():
     firebase_init()
     ref = db.reference('lock/' + uid)
     user_data = ref.get()
-    if notnew:
+    if old:
         is_valid = user_data == password
     else:
         if user_data is None:
