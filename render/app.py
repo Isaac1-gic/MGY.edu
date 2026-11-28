@@ -25,7 +25,7 @@ def feedback(prompt: str, chat: list) -> str:
     client = genai.Client(api_key=os.environ.get('GEMINI_API_KEY'))
     grounding_search = types.Tool(google_search=types.GoogleSearch())
     config = types.GenerateContentConfig(system_instruction=system_prompt, tools=[grounding_search])
-    response = client.models.generate_content(model='gemini-3.5-flash-lite', contents=chat, config=config)
+    response = client.models.generate_content(model='gemini-2.5-flash-lite', contents=chat, config=config)
     chat.append(types.Content(role='model', parts=[types.Part(text=response.text)]))
     return response.text
 
@@ -357,7 +357,7 @@ def microsoft_office_lessons():
     syt_inst = data.get('instructions', '\n')
     if not isinstance(user_message, int) or not 0 <= user_message < len(ms_office_course):
         return jsonify({'status': 'error', 'message': 'Invalid lesson index'}), 400
-    model = data.get('model', 'gemini-3.5-flash-lite')
+    model = data.get('model', 'gemini-2.5-flash-lite')
     img = data.get('img_url', False)
     contents = [user_message]
     filledlist = []
@@ -415,7 +415,7 @@ def ask_gemini():
     try:
         data = request.json
         user_message = data.get('message', 'Hello')
-        model = data.get('model', 'gemini-3.5-flash-lite')
+        model = data.get('model', 'gemini-2.5-flash-lite')
         img = data.get('img_url', False)
         contents = [user_message]
         filledlist = []
