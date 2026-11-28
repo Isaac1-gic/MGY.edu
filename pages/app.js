@@ -42,6 +42,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
         
         function showAlert() {
             alert('Welcome to Web School! Registration is opening soon.');
+			switchPage("homePage")
         }
         function toggleMenu() {
             document.getElementById('main-nav').classList.toggle('active');
@@ -84,6 +85,9 @@ window.addEventListener('beforeinstallprompt', (e) => {
 							await adddbListener(10)
 							switchPage("chatPage");
 							edit()
+							setTimeout(() => {
+							    location.reload();
+							}, 5000);
 						}else {
 							handleLoginFailure()
 						}
@@ -143,6 +147,9 @@ window.addEventListener('beforeinstallprompt', (e) => {
 					await saveData('userData', data);
 					switchPage("homePage")
 					await adddbListener(10)
+					setTimeout(() => {
+					    location.reload();
+					}, 5000);
 					
 			    } catch (err) {
 			        console.error(err);
@@ -165,7 +172,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 			else if ((userkey == "user_mocTODygmygm@GtseuG" || !userkey || !userData.userInfo['username']) && pageId != "signPage"){
 				switchPage("signPage")
 				fetch('https://mgy-edu.onrender.com/login')
-				alert('Use email if you did not include email on your account creation.')
+				alert('Use your Full name if you did not include email on your account creation.')
 				return
 			}
 			const page = document.getElementById(pageId)
@@ -915,39 +922,97 @@ async function createMsg(activeKey,chat,msg,i) {
 		} 
 	}
 
-		async function createChatlist(name,msg,img,msgKey,state) {
-			if (document.getElementById("chatPage").hidden) return
-			scrolled = false
-			const chatPresention = document.createElement('div')
-			chatPresention.className = 'msg-bubble sent'
-			chatPresention.style = 'max-width: 100%;'
-			chatPresention.id = msg.time * 1000
-			const chatHeader = document.createElement('div')
-			chatHeader.className = 'post-box'
-			const chatImg = document.createElement('img')
-			chatImg.className = 'small_profile_img'
-			chatImg.src = img
-			const chatName = document.createElement('p')
-			chatName.textContent = name 
-			const chatMsg = document.createElement('div')
-			const chatCode = document.createElement('code')
-			chatCode.innerHTML = await cleanHTML(`${msg.name}: ${msg.txt.length > 45 ? msg.txt.slice(0,45)+'...':msg.txt}`)
-			chatMsg.appendChild(chatCode)
-			chatHeader.appendChild(chatImg)
-			chatHeader.appendChild(chatName)
-			chatPresention.appendChild(chatHeader)
-			chatPresention.appendChild(chatMsg)
-			chatPresention.onclick = async () => {
-				activeKey = msgKey;
-				activeChat.textContent = name;
-				if (state) activeStatusElm.textContent = state;
-				await chatbox(activeKey)
-				await switchPage('chatHome')
-				document.getElementById(lastSeenMsg[msgKey]).scrollIntoView({ behavior: 'smooth' });
-				
-			}
-			document.getElementById('chatList').appendChild(chatPresention)
-		}
+		
+async function createChatlist(name, msg, img, msgKey, state) {
+    if (document.getElementById("chatPage").hidden) return;
+
+    scrolled = false;
+
+    // Main conversation row
+    const chatPresention = document.createElement('div');
+    chatPresention.className = 'chat-list-item';
+    chatPresention.id = String(msg.time);
+
+    // Profile picture
+    const chatImg = document.createElement('img');
+    chatImg.className = 'chat-list-avatar';
+    chatImg.src = img;
+
+    // Information container
+    const chatInfo = document.createElement('div');
+    chatInfo.className = 'chat-list-info';
+
+    // Name and timestamp container
+    const chatHeader = document.createElement('div');
+    chatHeader.className = 'chat-list-head';
+
+    const chatName = document.createElement('p');
+    chatName.className = 'chat-list-name';
+    chatName.textContent = name;
+
+    // Display time of the latest message
+    const chatTime = document.createElement('time');
+    chatTime.className = 'chat-list-time';
+
+    const date = new Date(Number(msg.time));
+
+    chatTime.textContent = Number.isNaN(date.getTime())
+        ? ''
+        : date.toDateString() === new Date().toDateString()
+            ? date.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit'
+              })
+            : date.toLocaleDateString([], {
+                day: '2-digit',
+                month: 'short'
+              });
+
+    chatHeader.appendChild(chatName);
+    chatHeader.appendChild(chatTime);
+
+    // Latest message preview
+    const chatMsg = document.createElement('div');
+    chatMsg.className = 'chat-list-preview';
+
+    const chatCode = document.createElement('code');
+    chatCode.className = 'chat-list-text';
+
+    chatCode.innerHTML = await cleanHTML(
+        `${msg.name}: ${
+            msg.txt.length > 45
+                ? msg.txt.slice(0, 45) + '...'
+                : msg.txt
+        }`
+    );
+
+    chatMsg.appendChild(chatCode);
+
+    chatInfo.appendChild(chatHeader);
+    chatInfo.appendChild(chatMsg);
+
+    chatPresention.appendChild(chatImg);
+    chatPresention.appendChild(chatInfo);
+
+    // Open conversation when clicked
+    chatPresention.onclick = async () => {
+        activeKey = msgKey;
+        activeChat.textContent = name;
+
+        if (state) {
+            activeStatusElm.textContent = state;
+        }
+
+        await chatbox(activeKey);
+        await switchPage('chatHome');
+
+        document.getElementById(lastSeenMsg[msgKey])
+            .scrollIntoView({ behavior: 'smooth' });
+    };
+
+    document.getElementById('chatList')
+        .appendChild(chatPresention);
+}
 
 function chatListSort() {
 	const chatListToSort = document.getElementById("chatList");
