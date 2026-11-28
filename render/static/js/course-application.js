@@ -68,7 +68,7 @@
         return {
             schemaVersion: '1.0',
             applicationId: makeApplicationId(),
-            applicationType: 'course-application',
+            applicationType: 'course_application',
             organization: 'Malawian Genius Youth (MGY)',
             status: 'prepared-locally',
             preparedAt: new Date().toISOString(),
