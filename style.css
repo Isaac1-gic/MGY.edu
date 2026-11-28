@@ -435,6 +435,8 @@ body > header nav a.download-btn:hover {
     background: var(--primary-soft);
 }
 
+
+
 .hero {
     position: relative;
     display: flex;
@@ -456,6 +458,26 @@ body > header nav a.download-btn:hover {
     box-shadow: var(--shadow-md);
 }
 
+.hero section {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 250px;
+    margin: 18px auto;
+    padding: clamp(28px, 6vw, 64px) 20px;
+    overflow: hidden;
+    border-radius: var(--radius-xl);
+    background-color: #123b5d;
+    background-image: linear-gradient(135deg, rgba(9, 30, 66, 0.76), rgba(8, 94, 120, 0.45)), url("/img/py.jpg");
+    background-position: center;
+    background-size: cover;
+    color: #ffffff;
+    text-align: center;
+    box-shadow: var(--shadow-md);
+}
 .hero h1,
 .hero p {
     position: relative;
@@ -2233,5 +2255,333 @@ table th {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+
+/* =========================================
+   WHATSAPP-STYLE CONVERSATION LIST
+========================================= */
+
+#chatPage {
+    min-height: calc(100dvh - 62px);
+    background: #0b141a;
+}
+
+#chatPage #chatList.courses {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+
+    width: 100%;
+    max-width: 850px;
+    min-height: calc(100dvh - 62px);
+
+    margin: 0 auto;
+    padding: 0;
+
+    background: #0b141a;
+}
+
+/* Individual conversation */
+#chatList > .chat-list-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    width: 100%;
+    max-width: none;
+    min-height: 82px;
+
+    margin: 0;
+    padding: 12px 16px;
+
+    border: 0;
+    border-bottom: 1px solid #202c33;
+    border-radius: 0;
+
+    background: #111b21;
+    color: #e9edef;
+
+    cursor: pointer;
+    text-align: left;
+
+    transition: background 160ms ease;
+}
+
+#chatList > .chat-list-item:hover {
+    background: #182229;
+}
+
+#chatList > .chat-list-item:active {
+    background: #202c33;
+}
+
+/* Profile picture */
+.chat-list-avatar {
+    flex: 0 0 54px;
+
+    width: 54px;
+    height: 54px;
+
+    border: none;
+    border-radius: 50%;
+
+    background: #202c33;
+    object-fit: cover;
+}
+
+/* Text information */
+.chat-list-info {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Name and timestamp */
+.chat-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    min-width: 0;
+    margin-bottom: 4px;
+}
+
+/* Contact name */
+.chat-list-name {
+    min-width: 0;
+    margin: 0;
+
+    color: #e9edef;
+
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Message time */
+.chat-list-time {
+    flex-shrink: 0;
+
+    color: #8696a0;
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+/* Last message */
+.chat-list-preview {
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* Preview text */
+.chat-list-text {
+    display: block;
+
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+
+    border: 0;
+    background: transparent;
+
+    color: #8696a0;
+
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.4;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Mobile adjustments */
+@media (max-width: 600px) {
+    #chatPage #chatList.courses {
+        padding: 0;
+    }
+
+    #chatList > .chat-list-item {
+        gap: 12px;
+        min-height: 76px;
+        padding: 10px 14px;
+    }
+
+    .chat-list-avatar {
+        flex-basis: 50px;
+        width: 50px;
+        height: 50px;
+    }
+}
+
+
+/* =========================================
+   WHATSAPP-STYLE CONVERSATION LIST
+========================================= */
+
+#chatPage {
+    min-height: calc(100dvh - 62px);
+    background: #0b141a;
+}
+
+#chatPage #chatList.courses {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+
+    width: 100%;
+    max-width: 850px;
+    min-height: calc(100dvh - 62px);
+
+    margin: 0 auto;
+    padding: 0;
+
+    background: #0b141a;
+}
+
+/* Individual conversation */
+#chatList > .chat-list-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    width: 100%;
+    max-width: none;
+    min-height: 82px;
+
+    margin: 0;
+    padding: 12px 16px;
+
+    border: 0;
+    border-bottom: 1px solid #202c33;
+    border-radius: 0;
+
+    background: #111b21;
+    color: #e9edef;
+
+    cursor: pointer;
+    text-align: left;
+
+    transition: background 160ms ease;
+}
+
+#chatList > .chat-list-item:hover {
+    background: #182229;
+}
+
+#chatList > .chat-list-item:active {
+    background: #202c33;
+}
+
+/* Profile picture */
+.chat-list-avatar {
+    flex: 0 0 54px;
+
+    width: 54px;
+    height: 54px;
+
+    border: none;
+    border-radius: 50%;
+
+    background: #202c33;
+    object-fit: cover;
+}
+
+/* Text information */
+.chat-list-info {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Name and timestamp */
+.chat-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    min-width: 0;
+    margin-bottom: 4px;
+}
+
+/* Contact name */
+.chat-list-name {
+    min-width: 0;
+    margin: 0;
+
+    color: #e9edef;
+
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Message time */
+.chat-list-time {
+    flex-shrink: 0;
+
+    color: #8696a0;
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+/* Last message */
+.chat-list-preview {
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* Preview text */
+.chat-list-text {
+    display: block;
+
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+
+    border: 0;
+    background: transparent;
+
+    color: #8696a0;
+
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.4;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Mobile adjustments */
+@media (max-width: 600px) {
+    #chatPage #chatList.courses {
+        padding: 0;
+    }
+
+    #chatList > .chat-list-item {
+        gap: 12px;
+        min-height: 76px;
+        padding: 10px 14px;
+    }
+
+    .chat-list-avatar {
+        flex-basis: 50px;
+        width: 50px;
+        height: 50px;
     }
 }
