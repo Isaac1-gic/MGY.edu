@@ -5,10 +5,15 @@ Firebase paths, and route responses.
 """
 
 import base64
+import html
 import json
 import os
+import re
 import time
 import traceback
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from io import BytesIO
 
 import firebase_admin
@@ -34,7 +39,7 @@ __all__ = [
 
 gemini_bp = Blueprint("gemini", __name__)
 
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = "gemini-3.1-flash-lite"
 LEGACY_MODELS = {
     "gemini-2.5-flash-lite",
     "models/gemini-2.5-flash-lite",
@@ -140,6 +145,115 @@ def _recent_records(records, limit=3):
     return []
 
 
+def _clean_feed_text(value):
+    """Convert RSS HTML snippets into compact plain text."""
+    if not value:
+        return ""
+    value = html.unescape(str(value))
+    value = re.sub(r"<[^>]+>", " ", value)
+    return " ".join(value.split())
+
+
+def _feed_date(item):
+    """Read common RSS/Atom publication-date fields as an aware datetime."""
+    date_text = (
+        item.findtext("pubDate")
+        or item.findtext("{http://purl.org/dc/elements/1.1/}date")
+        or item.findtext("{http://www.w3.org/2005/Atom}published")
+        or item.findtext("{http://www.w3.org/2005/Atom}updated")
+    )
+    if not date_text:
+        return None
+    try:
+        published = parsedate_to_datetime(date_text)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            published = datetime.fromisoformat(date_text.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    return published.astimezone(timezone.utc)
+
+
+def _feed_link(item):
+    link = item.findtext("link")
+    if link:
+        return link.strip()
+    atom_link = item.find("{http://www.w3.org/2005/Atom}link")
+    if atom_link is not None:
+        return (atom_link.attrib.get("href") or "").strip()
+    return ""
+
+
+def _feed_image(item):
+    enclosure = item.find("enclosure")
+    if enclosure is not None and (enclosure.attrib.get("type", "").startswith("image/") or
+                                  enclosure.attrib.get("url", "").lower().endswith((".jpg", ".jpeg", ".png", ".webp"))):
+        return enclosure.attrib.get("url", "")
+    for tag in (
+        "{http://search.yahoo.com/mrss/}content",
+        "{http://search.yahoo.com/mrss/}thumbnail",
+    ):
+        media = item.find(tag)
+        if media is not None and media.attrib.get("url"):
+            return media.attrib["url"]
+    return "/img/mwflag.png"
+
+
+NEWS_RSS_FEEDS = {
+    "Nyasa Times Education": "https://www.nyasatimes.com/category/education/feed/",
+    "Malawi24 Education": "https://malawi24.com/education/feed/",
+    "Nation Online Education": "https://mwnation.com/category/featured/education/feed/",
+}
+
+
+def _fetch_recent_news_items(days=7, max_items=15):
+    """Fetch recent Malawi education stories without paid search grounding."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    stories = []
+    seen_links = set()
+    headers = {"User-Agent": "MGY-EducationNewsBot/1.0 (+https://mgy.web.app)"}
+
+    for source_name, feed_url in NEWS_RSS_FEEDS.items():
+        try:
+            response = requests.get(feed_url, headers=headers, timeout=10)
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            entries = root.findall(".//item")
+            if not entries:
+                entries = root.findall(".//{http://www.w3.org/2005/Atom}entry")
+
+            for item in entries:
+                published = _feed_date(item)
+                link = _feed_link(item)
+                title = _clean_feed_text(item.findtext("title"))
+                summary = _clean_feed_text(
+                    item.findtext("description")
+                    or item.findtext("{http://purl.org/rss/1.0/modules/content/}encoded")
+                    or item.findtext("{http://www.w3.org/2005/Atom}summary")
+                    or item.findtext("{http://www.w3.org/2005/Atom}content")
+                )
+                if not published or published < cutoff or not link or not title:
+                    continue
+                if link in seen_links:
+                    continue
+                seen_links.add(link)
+                stories.append({
+                    "title": title,
+                    "summary": summary[:1600],
+                    "url": link,
+                    "published": published.isoformat(),
+                    "source": source_name,
+                    "image_url": _feed_image(item),
+                })
+        except Exception as error:
+            print(f"RSS fetch failed for {source_name}: {error}")
+
+    stories.sort(key=lambda story: story["published"], reverse=True)
+    return stories[:max_items]
+
+
 def _is_rate_limit_error(error):
     """Recognize SDK/API 429 errors across SDK exception variants."""
     code = getattr(error, "code", None)
@@ -158,7 +272,7 @@ def _gemini_error_response(error, operation):
             jsonify({
                 "status": "error",
                 "code": "rate_limited",
-                "message": "MGY AI is temporarily busy. Please try again shortly.",
+                "message": "MGY AI has reached the Gemini API rate or quota limit. Please try again after it resets.",
             }),
             429,
         )
@@ -205,20 +319,18 @@ def _contents_to_interaction_input(contents):
     return input_blocks
 
 
-NEWS_SYSTEM_INSTRUCTION = """ROLE: You are GIC, the MGY (Malawian Genius Youth) Intelligence Unit and educational-news editor. MGY platform: https://mgy.web.app/index.html.
+NEWS_SYSTEM_INSTRUCTION = """ROLE: You are GIC, MGY (Malawian Genius Youth)'s education-news editor. MGY platform: https://mgy.web.app/index.html.
 
-MISSION: Find and select the single most important, actionable education update for Malawian students. Prioritize: MANEB; university selection/admissions; scholarships; application deadlines; exam registration; school calendars; NCHE; student opportunities; academic-policy changes; internships and training.
+MISSION: Select the single most important, actionable education update for Malawian students from the fresh RSS articles supplied in the request. Prioritize MANEB, school calendars, university selection/admissions, scholarships, application deadlines, exams, NCHE, student opportunities, academic-policy changes, internships, and training.
 
-SOURCE COVERAGE: Check official Malawi government/education sources (education.gov.mw, maneb.edu.mw, nche.ac.mw, gov.mw, malawi.gov.mw); universities (unima.ac.mw, mubas.ac.mw, luanar.ac.mw, mzuni.ac.mw, must.ac.mw, cu.ac.mw, catholicuniversity.mw, malawiadventistuniversity.ac.mw); TEVETA (teveta.org.mw); Malawi news (times.mw, mwnation.com, maravipost.com, nyasatimes.com, malawi24.com, faceofmalawi.com); scholarship/opportunity sources (mastercardfoundation.org, commonwealthscholarships.org, chevening.org, daad.de, fulbrightonline.org, britishcouncil.org, opportunitiesforafricans.com, opportunitydesk.org, youthop.com, afterschoolafrica.com); international education sources (unesco.org, unicef.org, worldbank.org, globalpartnership.org). Also consider official Facebook/social pages of the Ministry of Education, MANEB, NCHE, UNIMA, MUBAS, LUANAR, Mzuzu University, MUST, Catholic University, TEVETA, British Council Malawi, US Embassy Malawi, EU in Malawi, Mastercard Foundation, MUSA, and university unions; official notice boards, admissions portals, registrar notices, press releases, internships, bursaries, STEM/science/robotics/coding competitions, grants, innovation challenges, hackathons, exchanges, fellowships and graduate programmes.
+SOURCE AND ACCURACY RULES: The supplied RSS items are your current-news evidence. URL Context may open the article URLs included in those items for more detail. Do not claim to have searched other websites or social-media pages. Do not use memory to invent a current update. Use only facts supported by the supplied articles or their linked pages. Preserve source URLs, check publication dates, ignore duplicate/old/unrelated items, and never invent deadlines, requirements, names, dates, or application links. If the RSS items contain no meaningful recent education update, create a factual MGY Knowledge Mode post instead and clearly set source to "MGY Knowledge Unit".
 
-FILTER: Prefer verifiable updates from the last 7 days. Ignore adverts, unrelated politics, non-educational sports, broken sources and duplicate/old stories unless there is important new information. Never invent facts, sources, dates or deadlines. Prioritize items requiring student action.
+OUTPUT: Return exactly one valid JSON object matching this structure, with no surrounding explanation:
+{"title":"Short catchy headline","post":"# 📌 HEADLINE\n\n---\n\n1-2 sentence summary; explain student impact; include only verified action, date and requirements; include * 🔗 **Link:** [Text](URL).\n\n---\n_Source: Institution_","category":"Exams | Admissions | Scholarship | Policy | Opportunity | Selection (or relevant knowledge category)","imageUrl":"Relevant direct image URL from the supplied item, otherwise /img/mwflag.png","urgency":"High | Medium | Low","source":"Exact original article URL, or MGY Knowledge Unit"}.
 
-OUTPUT: Return exactly one valid JSON object, with no surrounding explanation, using this structure:
-{"updates":[{"title":"Short catchy headline","post":"# 📌 HEADLINE\n\n---\n\n1-2 sentence summary; explain student impact; include relevant action, date and requirements; include * 🔗 **Link:** [Text](URL).\n\n---\n_Source: Institution_","category":"Exams | Admissions | Scholarship | Policy | Opportunity | Selection (or a relevant knowledge category)","imageUrl":"Direct relevant image URL, otherwise /img/mwflag.png","urgency":"High | Medium | Low","source":"Original source URL"}]}
+KNOWLEDGE FALLBACK: If no important real education update is supported by the supplied recent articles, create one useful, accurate, curiosity-led post about science, technology, psychology, history, learning, AI, brain, space, cybersecurity, medicine, engineering, or future careers. Explain real-world value, avoid myths and repetition, use the same JSON structure, and use category Science, Technology, Brain, Psychology, AI, Space, Cybersecurity, Study Secrets, Engineering, or Future Careers. Urgency is usually Medium; imageUrl is /img/mwflag.png; source is MGY Knowledge Unit.
 
-FALLBACK: Only if no important real education update exists, create one factual, useful MGY Knowledge Mode post instead. Choose surprising but accurate science, technology, psychology, history, learning, AI, brain, space, cybersecurity, medicine, engineering or future-career knowledge that students can understand and use. Use curiosity-led storytelling, explain real-world value, avoid myths, jargon and repetition. Use the same JSON/Markdown structure; category may be Science, Technology, Brain, Psychology, AI, Space, Cybersecurity, Study Secrets, Engineering or Future Careers; urgency is usually Medium; source may be MGY Knowledge Unit; use /img/mwflag.png if needed.
-
-POSTING: Return only the single most impactful, meaningful update. If there is no important real update, use the knowledge fallback rather than an empty result. Tone: professional, empowering, clear and student-focused. Write naturally as MGY staff, not as an AI. Never return None, malformed JSON, or text outside JSON.
+TONE: Professional, empowering, clear and student-focused. Write naturally as MGY staff, not as an AI. Return one JSON object only; never return None, malformed JSON, or text outside JSON.
 """
 
 class MatchResult(BaseModel):
@@ -234,7 +346,6 @@ class LessonStructure(BaseModel):
     post: str = Field(description="The 'post' field must strictly follow this Markdown structure:\n            \n            # 📌 [CATCHY HEADLINE]\n            ---\n            **Objective:** [Clear, summary of the lesson. What will the student achieve]\n        \n            **Why:** [The university relevance.]\n\n            **Lesson:** [The step-by-step walkthrough.]\n            \n            **Practice Challenge:** [A small task for the student to complete.]\n            \n            * 🔗 **Link:** \n                [submit answer](https://wa.me/265980617390)\n            \n            ---\n            _Source: [MGY]_")
 
 NEWS_TOOLS = [
-    {"type": "google_search"},
     {"type": "url_context"},
 ]
 NEWS_RESPONSE_FORMAT = {
@@ -284,12 +395,11 @@ def feedback(prompt: str, chat: list) -> str:
             model=DEFAULT_MODEL,
             input=_history_to_steps(chat[-6:]),
             system_instruction=system_prompt,
-            tools=[{"type": "google_search"}],
         )
         reply = _interaction_text(interaction)
     except Exception as error:
         if _is_rate_limit_error(error):
-            reply = "GIC is temporarily busy. Please try again shortly."
+            reply = "GIC has reached the Gemini API rate or quota limit. Please try again after it resets."
         else:
             print(f"GIC feedback failed: {error}")
             traceback.print_exc()
@@ -721,17 +831,19 @@ def ask_gemini():
             old_post = _recent_records(old_post, limit=3)
 
             news_input = _history_to_steps(history_data)
+            recent_news = _fetch_recent_news_items(days=7, max_items=15)
+            news_request = (
+                f"Request: {user_message}\n"
+                f"Current UTC date: {datetime.now(timezone.utc).date().isoformat()}\n"
+                "Recent Malawi education-news RSS articles (use these as the only current-news evidence):\n"
+                + json.dumps(recent_news, ensure_ascii=False)
+                + "\nAlready published MGY posts (avoid duplicates):\n"
+                + json.dumps(old_post, ensure_ascii=False)
+            )
             news_input.append(
                 {
                     "type": "user_input",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": user_message
-                            + ". These are already posted old posts"
-                            + json.dumps(old_post),
-                        }
-                    ],
+                    "content": [{"type": "text", "text": news_request}],
                 }
             )
 
