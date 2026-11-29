@@ -458,7 +458,7 @@ def _pixabay_search_hits(query):
     }
 
     try:
-        response = requests.get(PIXABAY_API_URL, params=params, timeout=15)
+        response = requests.get(_PIXABAY_API_URL, params=params, timeout=15)
         response.raise_for_status()
         payload = response.json()
         hits = payload.get("hits", [])
