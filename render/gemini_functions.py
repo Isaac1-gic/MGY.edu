@@ -275,30 +275,64 @@ def _article_image_url(article_url):
         return ""
 
 
-def _download_valid_image(image_url, referer=None, max_bytes=8 * 1024 * 1024):
-    """Download and normalize a genuine image; reject HTML and oversized files."""
-    if not _is_public_http_url(image_url):
+def _is_pixabay_image_url(image_url):
+    """Accept HTTPS image URLs on Pixabay-controlled domains only."""
+    parsed = urlparse(image_url or "")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return (
+        parsed.scheme == "https"
+        and bool(host)
+        and (host == "pixabay.com" or host.endswith(".pixabay.com"))
+    )
+
+
+def _download_valid_image(image_url, referer=None, max_bytes=12 * 1024 * 1024):
+    """Download and normalize a Pixabay image; Pillow verifies the actual bytes."""
+    if not _is_pixabay_image_url(image_url):
+        host = urlparse(image_url or "").hostname or "(missing host)"
+        print(f"Pixabay image rejected: unexpected or unsafe image host {host!r}.")
         return None
 
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; MGYImageFetcher/1.0)"}
-    if referer:
-        headers["Referer"] = referer
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; MGYImageFetcher/1.0)",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Referer": referer or "https://pixabay.com/",
+    }
 
     try:
         with requests.get(
             image_url,
             headers=headers,
-            timeout=15,
+            timeout=(10, 25),
             stream=True,
             allow_redirects=True,
         ) as response:
             response.raise_for_status()
+
+            # Do not trust a redirect to another host, even when the initial
+            # URL came from Pixabay's API.
+            if not _is_pixabay_image_url(response.url):
+                print(
+                    "Pixabay image rejected after redirect: final host is "
+                    f"{urlparse(response.url).hostname!r}."
+                )
+                return None
+
             content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-            if not content_type.startswith("image/"):
+            if content_type in {"text/html", "application/json", "text/plain", "application/xml"}:
+                print(
+                    f"Pixabay image URL returned non-image content ({content_type or 'unknown'}): "
+                    f"{urlparse(response.url).hostname}"
+                )
                 return None
+
             length = response.headers.get("Content-Length")
-            if length and int(length) > max_bytes:
-                return None
+            try:
+                if length and int(length) > max_bytes:
+                    print(f"Pixabay image rejected: declared size {length} exceeds {max_bytes} bytes.")
+                    return None
+            except ValueError:
+                print("Pixabay image had an invalid Content-Length header; checking actual bytes instead.")
 
             downloaded = bytearray()
             for chunk in response.iter_content(chunk_size=64 * 1024):
@@ -306,9 +340,11 @@ def _download_valid_image(image_url, referer=None, max_bytes=8 * 1024 * 1024):
                     continue
                 downloaded.extend(chunk)
                 if len(downloaded) > max_bytes:
+                    print(f"Pixabay image rejected: downloaded size exceeds {max_bytes} bytes.")
                     return None
 
-        # Decode and re-encode so Cloudinary receives a clean, normalized JPEG.
+        # The actual file signature and decoder determine whether this is an
+        # image; Content-Type alone is not reliable for CDN responses.
         with Image.open(BytesIO(downloaded)) as source_image:
             source_image.verify()
         with Image.open(BytesIO(downloaded)) as source_image:
@@ -316,8 +352,15 @@ def _download_valid_image(image_url, referer=None, max_bytes=8 * 1024 * 1024):
             output = BytesIO()
             normalized.save(output, format="JPEG", quality=88, optimize=True)
             return output.getvalue()
+    except requests.RequestException as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        print(
+            f"Pixabay image download failed (HTTP {status or 'network error'}) "
+            f"for {urlparse(image_url).hostname}: {error}"
+        )
+        return None
     except Exception as error:
-        print(f"Image download/validation failed for {image_url}: {error}")
+        print(f"Pixabay image validation failed for {urlparse(image_url).hostname}: {error}")
         return None
 
 
@@ -371,6 +414,15 @@ def _upload_image_to_cloudinary(image_bytes, public_id=None):
         response.raise_for_status()
         result = response.json()
         return result.get("secure_url", "")
+    except requests.RequestException as error:
+        response = getattr(error, "response", None)
+        detail = (getattr(response, "text", "") or "")[:600]
+        status = getattr(response, "status_code", None)
+        print(
+            f"Cloudinary image upload failed (HTTP {status or 'network error'}): "
+            f"{error}; response={detail}"
+        )
+        return ""
     except Exception as error:
         print(f"Cloudinary image upload failed: {error}")
         return ""
@@ -485,7 +537,7 @@ def _pixabay_search_hits(query):
 def _resolve_post_image(post, recent_news=None):
     """Find a relevant Pixabay photo, host it on Cloudinary, and return attribution."""
     fallback = {
-        "url": "/img/mwflag.png",
+        "url": "img/mwflag.png",
         "credit": "",
         "source_url": "",
         "provider": "MGY fallback",
@@ -507,45 +559,56 @@ def _resolve_post_image(post, recent_news=None):
         print(f"MGY image resolution: Pixabay found no images for {query!r}; using fallback.")
         return fallback
 
-    # Try several search results in case an individual image URL is unavailable.
+    # Try both largeImageURL and webformatURL for each of the first eight
+    # results. A large-image variant can fail while the web-format variant works.
+    attempts = 0
     for index, hit in enumerate(hits[:8], start=1):
-        image_url = hit.get("largeImageURL") or hit.get("webformatURL")
-        if not image_url:
-            continue
+        candidate_urls = []
+        for key in ("largeImageURL", "webformatURL", "previewURL"):
+            candidate = str(hit.get(key) or "").strip()
+            if candidate and candidate not in candidate_urls:
+                candidate_urls.append(candidate)
 
-        image_bytes = _download_valid_image(image_url)
-        if not image_bytes:
-            continue
-
-        image_hash = hashlib.sha256(image_bytes).hexdigest()[:24]
-        hosted_url = _upload_image_to_cloudinary(
-            image_bytes,
-            public_id="pixabay_" + image_hash,
-        )
-        if not hosted_url:
-            continue
-
-        contributor = str(hit.get("user", "Pixabay contributor")).strip()
         page_url = str(hit.get("pageURL", "https://pixabay.com/")).strip()
-        image_result = {
-            "url": hosted_url,
-            "credit": f"Photo by {contributor} on Pixabay",
-            "source_url": page_url,
-            "provider": "Pixabay",
-        }
-        _PIXABAY_HOSTED_CACHE[query] = (
-            time.time() + _PIXABAY_CACHE_TTL,
-            image_result,
-        )
-        print(
-            f"MGY image hosted successfully on Cloudinary; "
-            f"query={query!r}, result={index}, url={hosted_url}"
-        )
-        return image_result
+        for image_url in candidate_urls:
+            attempts += 1
+            image_bytes = _download_valid_image(image_url, referer=page_url)
+            if not image_bytes:
+                continue
+
+            image_hash = hashlib.sha256(image_bytes).hexdigest()[:24]
+            hosted_url = _upload_image_to_cloudinary(
+                image_bytes,
+                public_id="pixabay_" + image_hash,
+            )
+            if not hosted_url:
+                print(
+                    f"Cloudinary did not return a secure URL for Pixabay result {index}; "
+                    f"trying the next image."
+                )
+                continue
+
+            contributor = str(hit.get("user", "Pixabay contributor")).strip()
+            image_result = {
+                "url": hosted_url,
+                "credit": f"Photo by {contributor} on Pixabay",
+                "source_url": page_url,
+                "provider": "Pixabay",
+            }
+            _PIXABAY_HOSTED_CACHE[query] = (
+                time.time() + _PIXABAY_CACHE_TTL,
+                image_result,
+            )
+            print(
+                f"MGY image hosted successfully on Cloudinary; "
+                f"query={query!r}, result={index}, url={hosted_url}"
+            )
+            return image_result
 
     print(
-        f"MGY image resolution failed: tried {min(len(hits), 8)} Pixabay images "
-        f"for {query!r}, but none could be downloaded and uploaded; using fallback."
+        f"MGY image resolution failed: checked {attempts} image URLs across "
+        f"{min(len(hits), 8)} Pixabay results for {query!r}; "
+        "see the preceding download/validation/Cloudinary messages; using fallback."
     )
     return fallback
 
