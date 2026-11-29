@@ -5,16 +5,21 @@ Firebase paths, and route responses.
 """
 
 import base64
+import hashlib
+import ipaddress
 import html
 import json
 import os
 import re
+import socket
 import time
 import traceback
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from io import BytesIO
+from urllib.parse import urljoin, urlparse
 
 import firebase_admin
 import requests
@@ -34,6 +39,7 @@ __all__ = [
     "microsoft_office_lessons",
     "ask_gemini",
     "file_store_upload",
+    "firebase_init"
 ]
 
 
@@ -187,18 +193,343 @@ def _feed_link(item):
 
 
 def _feed_image(item):
+    """Return an image URL supplied by RSS metadata, or an empty string."""
     enclosure = item.find("enclosure")
-    if enclosure is not None and (enclosure.attrib.get("type", "").startswith("image/") or
-                                  enclosure.attrib.get("url", "").lower().endswith((".jpg", ".jpeg", ".png", ".webp"))):
-        return enclosure.attrib.get("url", "")
+    if enclosure is not None:
+        enclosure_url = enclosure.attrib.get("url", "").strip()
+        enclosure_type = enclosure.attrib.get("type", "").lower()
+        if enclosure_url and (
+            enclosure_type.startswith("image/")
+            or enclosure_url.lower().split("?", 1)[0].endswith(
+                (".jpg", ".jpeg", ".png", ".webp", ".gif")
+            )
+        ):
+            return enclosure_url
+
     for tag in (
         "{http://search.yahoo.com/mrss/}content",
         "{http://search.yahoo.com/mrss/}thumbnail",
     ):
         media = item.find(tag)
         if media is not None and media.attrib.get("url"):
-            return media.attrib["url"]
-    return "/img/mwflag.png"
+            return media.attrib["url"].strip()
+
+    # Some publishers place the image inside the RSS description/content HTML.
+    for tag in ("description", "{http://purl.org/rss/1.0/modules/content/}encoded"):
+        markup = item.findtext(tag) or ""
+        match = re.search(r"<img[^>]+src=[\"']([^\"']+)", markup, re.IGNORECASE)
+        if match:
+            return html.unescape(match.group(1)).strip()
+
+    return ""
+
+
+class _ArticleImageParser(HTMLParser):
+    """Read Open Graph/Twitter image metadata from an article page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.image_url = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "meta" or self.image_url:
+            return
+        values = {key.lower(): value for key, value in attrs if key and value}
+        key = (values.get("property") or values.get("name") or "").lower()
+        if key in {"og:image", "og:image:url", "twitter:image", "twitter:image:src"}:
+            self.image_url = values.get("content", "").strip()
+
+
+def _is_public_http_url(url):
+    """Reject non-HTTP and private/local destinations before backend fetching."""
+    parsed = urlparse(url or "")
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    try:
+        addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+        return bool(addresses) and all(
+            ipaddress.ip_address(entry[4][0]).is_global for entry in addresses
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _article_image_url(article_url):
+    """Try to find an article's Open Graph image when RSS has no image."""
+    if not article_url or not _is_public_http_url(article_url):
+        return ""
+    try:
+        response = requests.get(
+            article_url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MGYImageFetcher/1.0)"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        if "html" not in response.headers.get("Content-Type", "").lower():
+            return ""
+        parser = _ArticleImageParser()
+        parser.feed(response.text[:1_000_000])
+        return urljoin(response.url, parser.image_url) if parser.image_url else ""
+    except Exception as error:
+        print(f"Article image metadata unavailable for {article_url}: {error}")
+        return ""
+
+
+def _download_valid_image(image_url, referer=None, max_bytes=8 * 1024 * 1024):
+    """Download and normalize a genuine image; reject HTML and oversized files."""
+    if not _is_public_http_url(image_url):
+        return None
+
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; MGYImageFetcher/1.0)"}
+    if referer:
+        headers["Referer"] = referer
+
+    try:
+        with requests.get(
+            image_url,
+            headers=headers,
+            timeout=15,
+            stream=True,
+            allow_redirects=True,
+        ) as response:
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+            if not content_type.startswith("image/"):
+                return None
+            length = response.headers.get("Content-Length")
+            if length and int(length) > max_bytes:
+                return None
+
+            downloaded = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                downloaded.extend(chunk)
+                if len(downloaded) > max_bytes:
+                    return None
+
+        # Decode and re-encode so Cloudinary receives a clean, normalized JPEG.
+        with Image.open(BytesIO(downloaded)) as source_image:
+            source_image.verify()
+        with Image.open(BytesIO(downloaded)) as source_image:
+            normalized = source_image.convert("RGB")
+            output = BytesIO()
+            normalized.save(output, format="JPEG", quality=88, optimize=True)
+            return output.getvalue()
+    except Exception as error:
+        print(f"Image download/validation failed for {image_url}: {error}")
+        return None
+
+
+def _cloudinary_credentials():
+    """Read Cloudinary credentials from individual variables or CLOUDINARY_URL."""
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    api_key = os.getenv("CLOUDINARY_API_KEY")
+    api_secret = os.getenv("CLOUDINARY_API_SECRET")
+
+    cloudinary_url = os.getenv("CLOUDINARY_URL", "")
+    if cloudinary_url.startswith("cloudinary://") and not all((cloud_name, api_key, api_secret)):
+        parsed = urlparse(cloudinary_url)
+        cloud_name = cloud_name or (parsed.hostname or "")
+        api_key = api_key or (parsed.username or "")
+        api_secret = api_secret or (parsed.password or "")
+
+    if not all((cloud_name, api_key, api_secret)):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", cloud_name):
+        return None
+    return cloud_name, api_key, api_secret
+
+
+def _upload_image_to_cloudinary(image_bytes, public_id=None):
+    """Upload JPEG bytes using Cloudinary's signed Upload API (no SDK dependency)."""
+    credentials_data = _cloudinary_credentials()
+    if not credentials_data or not image_bytes:
+        return ""
+
+    cloud_name, api_key, api_secret = credentials_data
+    timestamp = int(time.time())
+    params = {
+        "folder": "mgy/posts",
+        "overwrite": "true",
+        "timestamp": str(timestamp),
+    }
+    if public_id:
+        params["public_id"] = public_id
+
+    signature_source = "&".join(f"{key}={params[key]}" for key in sorted(params))
+    signature = hashlib.sha1((signature_source + api_secret).encode("utf-8")).hexdigest()
+    upload_data = {**params, "api_key": api_key, "signature": signature}
+
+    try:
+        response = requests.post(
+            f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload",
+            data=upload_data,
+            files={"file": ("mgy-post.jpg", image_bytes, "image/jpeg")},
+            timeout=30,
+        )
+        response.raise_for_status()
+        result = response.json()
+        return result.get("secure_url", "")
+    except Exception as error:
+        print(f"Cloudinary image upload failed: {error}")
+        return ""
+
+
+# Pixabay requires API search results to be cached for 24 hours.
+# These caches are process-local and are repopulated after a Render restart.
+_PIXABAY_CACHE_TTL = 24 * 60 * 60
+_PIXABAY_SEARCH_CACHE = {}
+_PIXABAY_HOSTED_CACHE = {}
+_PIXABAY_API_URL = "https://pixabay.com/api/"
+
+
+def _pixabay_query_for_post(post):
+    """Build a short, useful Pixabay search query from the post topic."""
+    title = html.unescape(str(post.get("title", "")))
+    category = str(post.get("category", "")).lower()
+
+    category_terms = {
+        "scholarship": "university students education",
+        "admission": "university campus students",
+        "selection": "university campus students",
+        "exam": "students classroom examination",
+        "education": "students learning classroom",
+        "policy": "education school students",
+        "opportunity": "students training education",
+        "technology": "computer programming technology",
+        "computer": "computer programming",
+        "science": "science laboratory research",
+        "engineering": "engineering students workshop",
+        "ai": "artificial intelligence computer",
+        "psychology": "psychology brain research",
+        "health": "health science research",
+        "space": "space astronomy science",
+    }
+
+    category_phrase = next(
+        (phrase for key, phrase in category_terms.items() if key in category),
+        "Malawi students education",
+    )
+
+    stop_words = {
+        "the", "a", "an", "and", "or", "of", "to", "for", "in", "on",
+        "at", "by", "with", "from", "is", "are", "be", "has", "have",
+        "will", "this", "that", "new", "latest", "update", "announces",
+        "announced", "opens", "opening", "now", "how", "what", "when",
+        "2024", "2025", "2026", "2027", "2028", "2029",
+    }
+    title_words = [
+        word.lower()
+        for word in re.findall(r"[A-Za-z]{2,}", title)
+        if word.lower() not in stop_words
+    ]
+
+    query_words = []
+    for word in title_words[:6] + category_phrase.split():
+        if word not in query_words:
+            query_words.append(word)
+
+    query = " ".join(query_words).strip()[:100]
+    return query or "Malawi students education"
+
+
+def _pixabay_search_hits(query):
+    """Search Pixabay and cache the returned metadata for 24 hours."""
+    api_key = os.getenv("PIXABAY_API_KEY", "").strip()
+    if not api_key:
+        print("Pixabay image search skipped: PIXABAY_API_KEY is not configured.")
+        return []
+
+    now = time.time()
+    cached = _PIXABAY_SEARCH_CACHE.get(query)
+    if cached and cached[0] > now:
+        return cached[1]
+
+    params = {
+        "key": api_key,
+        "q": query,
+        "image_type": "photo",
+        "orientation": "horizontal",
+        "safesearch": "true",
+        "min_width": 900,
+        "per_page": 15,
+        "order": "popular",
+    }
+
+    try:
+        response = requests.get(PIXABAY_API_URL, params=params, timeout=15)
+        response.raise_for_status()
+        payload = response.json()
+        hits = payload.get("hits", [])
+        if not isinstance(hits, list):
+            hits = []
+        # Cache empty searches too, so repeated unsuccessful queries do not
+        # repeatedly consume the Pixabay API quota.
+        _PIXABAY_SEARCH_CACHE[query] = (now + _PIXABAY_CACHE_TTL, hits)
+        return hits
+    except Exception as error:
+        print(f"Pixabay image search failed for '{query}': {error}")
+        return []
+
+
+def _resolve_post_image(post, recent_news=None):
+    """Find a relevant Pixabay photo, host it on Cloudinary, and return attribution."""
+    fallback = {
+        "url": "/img/mwflag.png",
+        "credit": "",
+        "source_url": "",
+        "provider": "MGY fallback",
+    }
+
+    if not _cloudinary_credentials():
+        print("Pixabay image search skipped: Cloudinary credentials are not configured.")
+        return fallback
+
+    query = _pixabay_query_for_post(post)
+
+    # Reuse the already-hosted image for a repeated topic within the cache window.
+    cached = _PIXABAY_HOSTED_CACHE.get(query)
+    if cached and cached[0] > time.time():
+        return cached[1]
+
+    hits = _pixabay_search_hits(query)
+    if not hits:
+        return fallback
+
+    # Try several search results in case an individual image URL is unavailable.
+    for hit in hits[:8]:
+        image_url = hit.get("largeImageURL") or hit.get("webformatURL")
+        if not image_url:
+            continue
+
+        image_bytes = _download_valid_image(image_url)
+        if not image_bytes:
+            continue
+
+        image_hash = hashlib.sha256(image_bytes).hexdigest()[:24]
+        hosted_url = _upload_image_to_cloudinary(
+            image_bytes,
+            public_id="pixabay_" + image_hash,
+        )
+        if not hosted_url:
+            continue
+
+        contributor = str(hit.get("user", "Pixabay contributor")).strip()
+        page_url = str(hit.get("pageURL", "https://pixabay.com/")).strip()
+        image_result = {
+            "url": hosted_url,
+            "credit": f"Photo by {contributor} on Pixabay",
+            "source_url": page_url,
+            "provider": "Pixabay",
+        }
+        _PIXABAY_HOSTED_CACHE[query] = (
+            time.time() + _PIXABAY_CACHE_TTL,
+            image_result,
+        )
+        return image_result
+
+    return fallback
 
 
 NEWS_RSS_FEEDS = {
@@ -326,9 +657,9 @@ MISSION: Select the single most important, actionable education update for Malaw
 SOURCE AND ACCURACY RULES: The supplied RSS items are your current-news evidence. URL Context may open the article URLs included in those items for more detail. Do not claim to have searched other websites or social-media pages. Do not use memory to invent a current update. Use only facts supported by the supplied articles or their linked pages. Preserve source URLs, check publication dates, ignore duplicate/old/unrelated items, and never invent deadlines, requirements, names, dates, or application links. If the RSS items contain no meaningful recent education update, create a factual MGY Knowledge Mode post instead and clearly set source to "MGY Knowledge Unit".
 
 OUTPUT: Return exactly one valid JSON object matching this structure, with no surrounding explanation:
-{"title":"Short catchy headline","post":"# 📌 HEADLINE\n\n---\n\n1-2 sentence summary; explain student impact; include only verified action, date and requirements; include * 🔗 **Link:** [Text](URL).\n\n---\n_Source: Institution_","category":"Exams | Admissions | Scholarship | Policy | Opportunity | Selection (or relevant knowledge category)","imageUrl":"Relevant direct image URL from the supplied item, otherwise /img/mwflag.png","urgency":"High | Medium | Low","source":"Exact original article URL, or MGY Knowledge Unit"}.
+{"title":"Short catchy headline","post":"# 📌 HEADLINE\n\n---\n\n1-2 sentence summary; explain student impact; include only verified action, date and requirements; include * 🔗 **Link:** [Text](URL).\n\n---\n_Source: Institution_","category":"Exams | Admissions | Scholarship | Policy | Opportunity | Selection (or relevant knowledge category)","imageUrl":"Leave empty; the backend searches Pixabay and hosts a verified photo on Cloudinary","urgency":"High | Medium | Low","source":"Exact original article URL, or MGY Knowledge Unit"}.
 
-KNOWLEDGE FALLBACK: If no important real education update is supported by the supplied recent articles, create one useful, accurate, curiosity-led post about science, technology, psychology, history, learning, AI, brain, space, cybersecurity, medicine, engineering, or future careers. Explain real-world value, avoid myths and repetition, use the same JSON structure, and use category Science, Technology, Brain, Psychology, AI, Space, Cybersecurity, Study Secrets, Engineering, or Future Careers. Urgency is usually Medium; imageUrl is /img/mwflag.png; source is MGY Knowledge Unit.
+KNOWLEDGE FALLBACK: If no important real education update is supported by the supplied recent articles, create one useful, accurate, curiosity-led post about science, technology, psychology, history, learning, AI, brain, space, cybersecurity, medicine, engineering, or future careers. Explain real-world value, avoid myths and repetition, use the same JSON structure, and use category Science, Technology, Brain, Psychology, AI, Space, Cybersecurity, Study Secrets, Engineering, or Future Careers. Urgency is usually Medium; imageUrl is empty because the backend will search Pixabay for a relevant existing photo; source is MGY Knowledge Unit.
 
 TONE: Professional, empowering, clear and student-focused. Write naturally as MGY staff, not as an AI. Return one JSON object only; never return None, malformed JSON, or text outside JSON.
 """
@@ -337,7 +668,7 @@ class MatchResult(BaseModel):
     title: str = Field(description='Short, catchy headline')
     post: str = Field(description="The 'post' field must strictly follow this Markdown structure:\n            \n            # 📌 [CATCHY HEADLINE]\n            ---\n            [Clear, 1-2 sentence summary of the news.]\n            \n            [Explain the news and its impact on  users/students.]\n            \n            [ActionSteps. include this paragraph if needed]\n            [Date . include this paragraph if needed]\n            [Requirement/What to bring/do. include this paragraph if needed]\n            * 🔗 **Link:** [Text](URL to get more information.)\n            \n            ---\n            _Source: [Name of Institution]_")
     category: str = Field(description='Exams | Selection | Policy | Scholarship | etc')
-    imageUrl: str = Field(description='The exact URL where to find image to present on this update')
+    imageUrl: str = Field(description='Leave empty; the backend resolves and hosts the image')
     urgency: str = Field(description='High | Medium | Low')
     source: str = Field(description='Exactly Which url from given list of sources above you get this update')
 
@@ -795,8 +1126,26 @@ def ask_gemini():
                     if post["urgency"] == "Low" or post["title"] == "MGY" or post["source"] == "MGY":
                         return "No update"
 
+                    # Search Pixabay using the post topic, then store the image on
+                    # Cloudinary. Never ask Gemini to invent an image URL.
+                    image_result = _resolve_post_image(post, recent_news)
+                    post["imageUrl"] = image_result["url"]
+                    post["imageCredit"] = image_result["credit"]
+                    post["imageSourceUrl"] = image_result["source_url"]
+                    if image_result["credit"] and image_result["source_url"]:
+                        post["post"] = (
+                            str(post.get("post", "")).rstrip()
+                            + "\n\n_Photo: ["
+                            + image_result["credit"]
+                            + "]("
+                            + image_result["source_url"]
+                            + ")_"
+                        )
+
                     mgyPostFormat = {
                         "imageUrl": post["imageUrl"],
+                        "imageCredit": post["imageCredit"],
+                        "imageSourceUrl": post["imageSourceUrl"],
                         "prompt": post["post"],
                         "title": post["title"],
                         "imgUrl": "android-chrome-192x192.png1776856358198",
