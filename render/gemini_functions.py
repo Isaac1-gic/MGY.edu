@@ -381,7 +381,11 @@ def _upload_image_to_cloudinary(image_bytes, public_id=None):
 _PIXABAY_CACHE_TTL = 24 * 60 * 60
 _PIXABAY_SEARCH_CACHE = {}
 _PIXABAY_HOSTED_CACHE = {}
-_PIXABAY_API_URL = "https://pixabay.com/api/"
+
+# Keep the public name as the canonical constant. The underscored alias is
+# retained for compatibility with any older helper references.
+PIXABAY_API_URL = "https://pixabay.com/api/"
+_PIXABAY_API_URL = PIXABAY_API_URL
 
 
 def _pixabay_query_for_post(post):
@@ -403,6 +407,10 @@ def _pixabay_query_for_post(post):
         "engineering": "engineering students workshop",
         "ai": "artificial intelligence computer",
         "psychology": "psychology brain research",
+        "study secrets": "student studying books library learning",
+        "study": "student studying books library learning",
+        "memory": "student studying memory learning",
+        "learning": "students learning classroom education",
         "health": "health science research",
         "space": "space astronomy science",
     }
@@ -458,7 +466,7 @@ def _pixabay_search_hits(query):
     }
 
     try:
-        response = requests.get(_PIXABAY_API_URL, params=params, timeout=15)
+        response = requests.get(PIXABAY_API_URL, params=params, timeout=15)
         response.raise_for_status()
         payload = response.json()
         hits = payload.get("hits", [])
@@ -467,6 +475,7 @@ def _pixabay_search_hits(query):
         # Cache empty searches too, so repeated unsuccessful queries do not
         # repeatedly consume the Pixabay API quota.
         _PIXABAY_SEARCH_CACHE[query] = (now + _PIXABAY_CACHE_TTL, hits)
+        print(f"Pixabay returned {len(hits)} image results for query: {query!r}")
         return hits
     except Exception as error:
         print(f"Pixabay image search failed for '{query}': {error}")
@@ -495,10 +504,11 @@ def _resolve_post_image(post, recent_news=None):
 
     hits = _pixabay_search_hits(query)
     if not hits:
+        print(f"MGY image resolution: Pixabay found no images for {query!r}; using fallback.")
         return fallback
 
     # Try several search results in case an individual image URL is unavailable.
-    for hit in hits[:8]:
+    for index, hit in enumerate(hits[:8], start=1):
         image_url = hit.get("largeImageURL") or hit.get("webformatURL")
         if not image_url:
             continue
@@ -527,8 +537,16 @@ def _resolve_post_image(post, recent_news=None):
             time.time() + _PIXABAY_CACHE_TTL,
             image_result,
         )
+        print(
+            f"MGY image hosted successfully on Cloudinary; "
+            f"query={query!r}, result={index}, url={hosted_url}"
+        )
         return image_result
 
+    print(
+        f"MGY image resolution failed: tried {min(len(hits), 8)} Pixabay images "
+        f"for {query!r}, but none could be downloaded and uploaded; using fallback."
+    )
     return fallback
 
 
@@ -1066,7 +1084,7 @@ def microsoft_office_lessons():
         if final_text == "MGY" or not final_text:
             return "No update"
 
-        print("ans from final chat", final_text)
+        print("Gemini raw post JSON before backend image resolution:", final_text)
         json_data = json.loads(final_text)
         return output(json_data, "extract_interaction")
 
@@ -1132,6 +1150,10 @@ def ask_gemini():
                     post["imageUrl"] = image_result["url"]
                     post["imageCredit"] = image_result["credit"]
                     post["imageSourceUrl"] = image_result["source_url"]
+                    print(
+                        f"MGY final imageUrl for {post.get('title', 'untitled')!r}: "
+                        f"{post['imageUrl']} (provider: {image_result['provider']})"
+                    )
                     if image_result["credit"] and image_result["source_url"]:
                         post["post"] = (
                             str(post.get("post", "")).rstrip()
