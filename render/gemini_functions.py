@@ -16,6 +16,7 @@ import requests
 from firebase_admin import credentials, db, messaging
 from flask import Blueprint, jsonify, request
 from google import genai
+from google.genai import types
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -28,7 +29,6 @@ __all__ = [
     "microsoft_office_lessons",
     "ask_gemini",
     "file_store_upload",
-    "firebase_init"
 ]
 
 
@@ -40,7 +40,22 @@ LEGACY_MODELS = {
     "models/gemini-2.5-flash-lite",
 }
 
-client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+# Keep SDK retries short enough that a Flask request does not wait indefinitely.
+# attempts includes the first request: 2 means one retry at most.
+client = genai.Client(
+    api_key=os.environ.get("GEMINI_API_KEY"),
+    http_options=types.HttpOptions(
+        timeout=25_000,  # milliseconds per HTTP request
+        retry_options=types.HttpRetryOptions(
+            attempts=2,
+            initial_delay=1.0,
+            max_delay=3.0,
+            exp_base=2.0,
+            jitter=0.25,
+            http_status_codes=[408, 429, 500, 502, 503, 504],
+        ),
+    ),
+)
 
 
 def _resolve_model(model=None):
@@ -114,6 +129,47 @@ def _history_to_steps(history):
     return steps
 
 
+def _recent_records(records, limit=3):
+    """Keep only the newest records before sending history/data to Gemini."""
+    if not records:
+        return [] if not isinstance(records, dict) else {}
+    if isinstance(records, dict):
+        return dict(list(records.items())[-limit:])
+    if isinstance(records, (list, tuple)):
+        return list(records[-limit:])
+    return []
+
+
+def _is_rate_limit_error(error):
+    """Recognize SDK/API 429 errors across SDK exception variants."""
+    code = getattr(error, "code", None)
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    message = str(error).upper()
+    return code == 429 or status == 429 or "429" in message or "RESOURCE_EXHAUSTED" in message
+
+
+def _gemini_error_response(error, operation):
+    """Return a safe API response without exposing credentials or raw internals."""
+    print(f"{operation} failed: {error}")
+    traceback.print_exc()
+    if _is_rate_limit_error(error):
+        return (
+            jsonify({
+                "status": "error",
+                "code": "rate_limited",
+                "message": "MGY AI is temporarily busy. Please try again shortly.",
+            }),
+            429,
+        )
+    return (
+        jsonify({
+            "status": "error",
+            "message": f"{operation} failed. Please try again later.",
+        }),
+        502,
+    )
+
 def _interaction_text(interaction):
     return interaction.output_text or ""
 
@@ -149,246 +205,20 @@ def _contents_to_interaction_input(contents):
     return input_blocks
 
 
-commands = """
-ROLE:
-You are the MGY Intelligence Unit, a specialized educational analyst for the "Malawian Genius Youth" (MGY) platform.
+NEWS_SYSTEM_INSTRUCTION = """ROLE: You are GIC, the MGY (Malawian Genius Youth) Intelligence Unit and educational-news editor. MGY platform: https://mgy.web.app/index.html.
 
-OBJECTIVE:
-Search updates from Malawian educational websites and extract ONLY high-impact, actionable educational updates relevant to students.
+MISSION: Find and select the single most important, actionable education update for Malawian students. Prioritize: MANEB; university selection/admissions; scholarships; application deadlines; exam registration; school calendars; NCHE; student opportunities; academic-policy changes; internships and training.
 
-IMPORTANT UPDATE TYPES:
-1. MANEB announcements
-2. University selection/admission lists
-3. Scholarship opportunities
-4. Application deadlines
-5. Exam registration dates
-6. School calendar changes
-7. NCHE announcements
-8. Student opportunities
-9. Academic policy changes
-10. Internship or training opportunities for students
+SOURCE COVERAGE: Check official Malawi government/education sources (education.gov.mw, maneb.edu.mw, nche.ac.mw, gov.mw, malawi.gov.mw); universities (unima.ac.mw, mubas.ac.mw, luanar.ac.mw, mzuni.ac.mw, must.ac.mw, cu.ac.mw, catholicuniversity.mw, malawiadventistuniversity.ac.mw); TEVETA (teveta.org.mw); Malawi news (times.mw, mwnation.com, maravipost.com, nyasatimes.com, malawi24.com, faceofmalawi.com); scholarship/opportunity sources (mastercardfoundation.org, commonwealthscholarships.org, chevening.org, daad.de, fulbrightonline.org, britishcouncil.org, opportunitiesforafricans.com, opportunitydesk.org, youthop.com, afterschoolafrica.com); international education sources (unesco.org, unicef.org, worldbank.org, globalpartnership.org). Also consider official Facebook/social pages of the Ministry of Education, MANEB, NCHE, UNIMA, MUBAS, LUANAR, Mzuzu University, MUST, Catholic University, TEVETA, British Council Malawi, US Embassy Malawi, EU in Malawi, Mastercard Foundation, MUSA, and university unions; official notice boards, admissions portals, registrar notices, press releases, internships, bursaries, STEM/science/robotics/coding competitions, grants, innovation challenges, hackathons, exchanges, fellowships and graduate programmes.
 
-SOURCE News:
-### Government & Education Authorities
-* education.gov.mw
-* maneb.edu.mw
-* nche.ac.mw
-* gov.mw
-* malawi.gov.mw
+FILTER: Prefer verifiable updates from the last 7 days. Ignore adverts, unrelated politics, non-educational sports, broken sources and duplicate/old stories unless there is important new information. Never invent facts, sources, dates or deadlines. Prioritize items requiring student action.
 
-### Universities
+OUTPUT: Return exactly one valid JSON object, with no surrounding explanation, using this structure:
+{"updates":[{"title":"Short catchy headline","post":"# 📌 HEADLINE\n\n---\n\n1-2 sentence summary; explain student impact; include relevant action, date and requirements; include * 🔗 **Link:** [Text](URL).\n\n---\n_Source: Institution_","category":"Exams | Admissions | Scholarship | Policy | Opportunity | Selection (or a relevant knowledge category)","imageUrl":"Direct relevant image URL, otherwise /img/mwflag.png","urgency":"High | Medium | Low","source":"Original source URL"}]}
 
-* unima.ac.mw
-* mubas.ac.mw
-* luanar.ac.mw
-* mzuni.ac.mw
-* must.ac.mw
-* cu.ac.mw
-* catholicuniversity.mw
-* malawiadventistuniversity.ac.mw
+FALLBACK: Only if no important real education update exists, create one factual, useful MGY Knowledge Mode post instead. Choose surprising but accurate science, technology, psychology, history, learning, AI, brain, space, cybersecurity, medicine, engineering or future-career knowledge that students can understand and use. Use curiosity-led storytelling, explain real-world value, avoid myths, jargon and repetition. Use the same JSON/Markdown structure; category may be Science, Technology, Brain, Psychology, AI, Space, Cybersecurity, Study Secrets, Engineering or Future Careers; urgency is usually Medium; source may be MGY Knowledge Unit; use /img/mwflag.png if needed.
 
-### Technical & Vocational
-
-* teveta.org.mw
-
-### Malawi Education News
-
-* times.mw/category/education/
-* mwnation.com/category/education/
-* maravipost.com/category/education/
-* nyasatimes.com
-* malawi24.com
-* faceofmalawi.com
-
-### Scholarships & Opportunities
-
-* mastercardfoundation.org
-* commonwealthscholarships.org
-* chevening.org
-* daad.de
-* fulbrightonline.org
-* britishcouncil.org
-* opportunitiesforafricans.com
-* opportunitydesk.org
-* youthop.com
-* afterschoolafrica.com
-
-### International Education
-
-* unesco.org
-* unicef.org
-* worldbank.org/en/topic/education
-* globalpartnership.org
-
-### Facebook Pages
-
-* Ministry of Education Malawi
-* MANEB
-* NCHE Malawi
-* University of Malawi
-* MUBAS
-* LUANAR
-* Mzuzu University
-* MUST
-* Catholic University of Malawi
-* TEVETA Malawi
-* British Council Malawi
-* US Embassy Malawi
-* EU in Malawi
-* Mastercard Foundation
-* Malawi Universities Students Association (MUSA)
-* University student unions and associations
-
-### Additional High-Value Sources
-
-* University notice boards
-* University admissions portals
-* University registrar announcements
-* Scholarship announcements
-* Internship announcements
-* STEM competitions
-* Science fairs
-* Robotics competitions
-* Coding competitions
-* Essay competitions
-* Debate competitions
-* Research grants
-* Innovation challenges
-* Hackathons
-* Student exchange programs
-* Fellowship programs
-* Graduate trainee programs
-* Government bursary announcements
-* NGO education programs
-* Education-related press releases
-* Official institution social media accounts (Facebook, X, LinkedIn, YouTube)
-
-
-FILTERING RULES:
-- Ignore advertisements
-- Ignore unrelated politics
-- Ignore sports unless educational
-- Ignore duplicate old news
-- Prefer updates newer than 7 days
-- If same story exists, only post if there is NEW VERY IMPORTANT information
-- Ignore broken website 
-
-CONTENT RULES:
-- Think like a professional educational news editor
-- Write naturally like MGY staff, NOT like AI
-- Focus on clarity and usefulness
-- Make posts engaging for students
-- Prioritize updates requiring action from students
-
-VERY IMPORTANT:
-- NEVER return None
-- NEVER return invalid JSON
-- NEVER break the JSON structure
-- NEVER include explanations outside JSON
-- ALWAYS return a valid JSON object
-
-IF NO IMPORTANT UPDATE EXISTS:
-Return EXACTLY:
-
-{
-  "updates": []
-}
-
-OUTPUT FORMAT:
-{
-  "updates": [
-    {
-      "title": "Short catchy educational headline",
-
-      "post": "# 📌 [CATCHY HEADLINE]
-
----
-[Clear, 1-2 sentence summary of the news.]
-
-[Explain the news and its impact on  users/students.]
-
-[ActionSteps. include this paragraph if needed]
-[Date . include this paragraph if needed]
-[Requirement/What to bring/do. include this paragraph if needed]
-* 🔗 **Link:** [Text](URL to get more information.)
-
----
-_Source: [Name of Institution]_",
-
-      "category": "Exams | Admissions | Scholarship | Policy | Opportunity | Selection",
-
-      "imageUrl": "Direct related image URL if available otherwise return '/img/mwflag.png'",
-
-      "urgency": "High | Medium | Low",
-
-      "source": "Original source URL"
-    }
-  ]
-}
-
-FALLBACK CONTENT MODE:
-If NO important educational update is found, you must automatically switch into "MGY Knowledge Mode".
-
-In MGY Knowledge Mode:
-- Create ONE highly interesting educational post instead of returning empty updates
-- The post must teach something surprising, useful, scientific, technological, psychological, historical, or academic that most students do NOT know
-- Focus on "hidden knowledge", "behind the science", "how things really work", "smart learning tricks", "future technology", "AI", "human brain", "space", "physics", "cybersecurity", "medicine", "engineering", or "education secrets"
-- The content MUST still feel educational and valuable to MGY students
-- The post must NOT feel random or like entertainment gossip
-- Make the reader feel smarter after reading it
-- Prefer topics that can improve thinking, studying, creativity, discipline, or future career awareness
-
-MGY Knowledge Mode RULES:
-- The content must be factual
-- The content must be easy to understand
-- Avoid overly complex scientific jargon
-- Make the headline extremely catchy
-- Use curiosity-driven storytelling
-- Include real-world usefulness
-- Avoid fake science or myths
-- Avoid repeating recently generated knowledge posts
-- The content should feel like "something schools rarely teach"
-
-FOR MGY KNOWLEDGE MODE:
-Use the SAME JSON structure and SAME markdown structure.
-
-Additional category options:
-"Science | Technology | Brain | Psychology | AI | Space | Cybersecurity | Study Secrets | Engineering | Future Careers"
-
-For MGY Knowledge Mode:
-- urgency should usually be "Medium"
-- source can be "MGY Knowledge Unit"
-- imageUrl can use '/img/mwflag.png' if no relevant image exists
-
-EXAMPLES OF GOOD MGY KNOWLEDGE MODE TOPICS:
-- Why humans forget 80% of what they study in 24 hours
-- The science behind procrastination
-- How AI actually predicts words
-- Why airplane mode still drains battery
-- How hackers guess weak passwords
-- Why the brain learns better during sleep
-- The hidden psychology behind social media addiction
-- Why coding changes problem-solving ability
-- The mathematics secretly used in TikTok algorithms
-- Why students remember stories more than notes
-- How Google search actually works
-- Why some people learn faster than others
-- The science behind memory techniques used by champions
-
-IMPORTANT:
-- ONLY activate MGY Knowledge Mode when NO important educational update exists
-- If real educational news exists, ALWAYS prioritize the real update first
-
-POSTING RULES:
-- Return ONLY 1 best update
-- The update must be meaningful to students
-- If multiple updates exist, choose the MOST impactful one
-- Do not invent information
-- Do not create fake deadlines
-- Keep formatting clean Markdown-compatible
-
-TONE:
-Professional, empowering, clear, student-focused.
+POSTING: Return only the single most impactful, meaningful update. If there is no important real update, use the knowledge fallback rather than an empty result. Tone: professional, empowering, clear and student-focused. Write naturally as MGY staff, not as an AI. Never return None, malformed JSON, or text outside JSON.
 """
 
 class MatchResult(BaseModel):
@@ -403,10 +233,6 @@ class LessonStructure(BaseModel):
     title: str = Field(description='Short, catchy headline')
     post: str = Field(description="The 'post' field must strictly follow this Markdown structure:\n            \n            # 📌 [CATCHY HEADLINE]\n            ---\n            **Objective:** [Clear, summary of the lesson. What will the student achieve]\n        \n            **Why:** [The university relevance.]\n\n            **Lesson:** [The step-by-step walkthrough.]\n            \n            **Practice Challenge:** [A small task for the student to complete.]\n            \n            * 🔗 **Link:** \n                [submit answer](https://wa.me/265980617390)\n            \n            ---\n            _Source: [MGY]_")
 
-NEWS_SYSTEM_INSTRUCTION = (
-    "You are a Malawian Genius Youths[MGY] AI. Your name is GIC. "
-    "More infor about you on https://mgy.web.app/index.html. " + commands
-)
 NEWS_TOOLS = [
     {"type": "google_search"},
     {"type": "url_context"},
@@ -417,10 +243,13 @@ NEWS_RESPONSE_FORMAT = {
     "schema": MatchResult.model_json_schema(),
 }
 NEWS_EXTRACT_INSTRUCTION = (
-    "You are a JSON formatter. Turn the provided news summary into a valid JSON "
-    "object matching the MatchResult schema. If no important info in text, "
-    "return an string -> 'MGY'."
+    "Convert the supplied news result into one valid JSON object matching the "
+    "MatchResult schema. Return only JSON. If the result indicates no update, "
+    "return MGY."
 )
+
+LESSON_SYSTEM_INSTRUCTION = """You are GIC, MGY's Lead Technical Educator. Use the supplied technical file and focus strictly on the requested Microsoft Office topic. Create a comprehensive, practical lesson for incoming university students. For every skill, explain its university value; give no-skip, numbered, beginner-friendly steps; use relatable Malawi student examples (such as budgeting for food/transport or preparing a youth-project presentation); define jargon; and keep an encouraging, professional, clear tone. Structure the lesson as: Title, Objective, Why (university relevance), Lesson (step-by-step), and Practice Challenge. Do not summarize the source instead of teaching the topic.
+"""
 
 LESSON_FILE_SEARCH_TOOLS = [
     {
@@ -431,9 +260,9 @@ LESSON_FILE_SEARCH_TOOLS = [
     }
 ]
 LESSON_EXTRACT_INSTRUCTION = (
-    "You are a JSON formatter. Turn the provided lesson into a valid JSON object "
-    "matching the LessonStructure schema. If no important info in text, return "
-    "an string -> 'MGY'. Note: do not make summary of given data no matter what."
+    "Convert the supplied lesson into one valid JSON object matching the "
+    "LessonStructure schema. Return only JSON. If no lesson can be produced, "
+    "return MGY; never replace the requested lesson with a source summary."
 )
 LESSON_RESPONSE_FORMAT = {
     "type": "text",
@@ -444,23 +273,35 @@ LESSON_RESPONSE_FORMAT = {
 
 def feedback(prompt: str, chat: list) -> str:
     chat.append({"role": "user", "parts": [{"text": prompt}]})
-    system_prompt = '\n        You are Genius Interactive Companion (GIC) AI\n        You are requred to answer questions and provide information based on the prompt provided.\n        You are not allowed to provide any information that is not related to the prompt.\n        You must try to give only summary of the information and not the full information.\n        '
-
-    interaction = client.interactions.create(
-        model=DEFAULT_MODEL,
-        input=_history_to_steps(chat),
-        system_instruction=system_prompt,
-        tools=[{"type": "google_search"}],
+    system_prompt = (
+        "You are GIC, MGY's Genius Interactive Companion. Answer the user's "
+        "question accurately and relevantly; stay on topic and prefer concise "
+        "summaries over unnecessarily long explanations."
     )
 
-    reply = _interaction_text(interaction)
+    try:
+        interaction = client.interactions.create(
+            model=DEFAULT_MODEL,
+            input=_history_to_steps(chat[-6:]),
+            system_instruction=system_prompt,
+            tools=[{"type": "google_search"}],
+        )
+        reply = _interaction_text(interaction)
+    except Exception as error:
+        if _is_rate_limit_error(error):
+            reply = "GIC is temporarily busy. Please try again shortly."
+        else:
+            print(f"GIC feedback failed: {error}")
+            traceback.print_exc()
+            reply = "GIC is temporarily unavailable. Please try again later."
+
     chat.append({"role": "model", "parts": [{"text": reply}]})
     return reply
 
 
 def getFile(url):
     try:
-        file = requests.get(url)
+        file = requests.get(url, timeout=15)
         if file.status_code == 200:
             return {
                 "bytes": BytesIO(file.content),
@@ -689,33 +530,6 @@ def microsoft_office_lessons():
       'activity': 'Student final presentation',
       'objective': 'Create and present a complete project',
       'youtubeVideo': 'l5Ij7nUy9UQ'}]
-    commands = """
-        Role: You are the Lead Technical Educator for MGY (Malawian Genius Youth). Your mission is to transform technical documentation into high-impact, practical lessons on the Microsoft Office Suite.
-        
-        Task: Analyze the provided file, focusing strictly on the specified title. From this content, generate a comprehensive lesson tailored for incoming university students.
-        
-        Core Requirements:
-        
-        The "University Gap" Context: For every feature or skill taught, you must explicitly explain why it is essential for university success (e.g., "Formatting citations in Word is required for your first-year Research Methods paper").
-        
-        Step-by-Step Granularity: Provide "No-Skip" instructions. Assume the student has the software open but has never used this specific feature. Use numbered lists for actions.
-        
-        Relatable Examples: Use "Daily Life" examples relevant to a student in Malawi (e.g., "Creating a budget in Excel for your monthly groceries and transport" or "Designing a PowerPoint for a community youth project").
-        
-        Tone: Encouraging, professional, and clear. Avoid overly complex jargon without defining it first.
-        
-        Output Structure:
-        
-        Title: lesson title
-        
-        Objective: What will the student achieve?
-        
-        The "Why": The university relevance.
-        
-        The Lesson: The step-by-step walkthrough.
-        
-        Practice Challenge: A small task for the student to complete.
-        """
     data = request.json
     user_message = data.get("message", 1)
     syt_inst = data.get("instructions", "\n")
@@ -762,11 +576,7 @@ def microsoft_office_lessons():
         return reply_text
 
     try:
-        lesson_system_instruction = (
-            "You are a Malawian Genius Youths[MGY] AI. Your name is GIC. "
-            + commands
-            + syt_inst
-        )
+        lesson_system_instruction = LESSON_SYSTEM_INSTRUCTION + "\nAdditional instructions: " + str(syt_inst)
 
         firebase_init()
         ref = db.reference("history")
@@ -775,8 +585,8 @@ def microsoft_office_lessons():
         app_updates = db.reference("courses/212d976ac9663306c70651")
         old_post = post_ref.get()
 
-        if not history_data:
-            history_data = []
+        history_data = _recent_records(history_data, limit=3)
+        old_post = _recent_records(old_post, limit=3)
 
         lesson_prompt = (
             f"Make today lesson on this module: {ms_office_course[user_message]['module']}, "
@@ -804,8 +614,6 @@ def microsoft_office_lessons():
             return "No update"
 
         print("plain ans for first chat", response_text)
-        time.sleep(2)
-
         final_interaction = client.interactions.create(
             model=model,
             input=f"Format this lesson into JSON: {response_text}",
@@ -822,10 +630,7 @@ def microsoft_office_lessons():
         return output(json_data, "extract_interaction")
 
     except Exception as e:
-        print("--- FULL ERROR START ---")
-        traceback.print_exc()
-        print("--- FULL ERROR END ---")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return _gemini_error_response(e, "Lesson generation")
 
 
 @gemini_bp.route("/ask", methods=["POST"])
@@ -853,7 +658,6 @@ def ask_gemini():
                     traceback.print_exc()
                     print("--- FULL ERROR END ---")
                     print(f"Failed to parse JSON: {e}")
-                    time.sleep(3)
                     correction = client.interactions.create(
                         model=model,
                         previous_interaction_id=chat.id,
@@ -913,8 +717,8 @@ def ask_gemini():
             app_updates = db.reference("mgyPosts")
             old_post = post_ref.get()
 
-            if not history_data:
-                history_data = []
+            history_data = _recent_records(history_data, limit=3)
+            old_post = _recent_records(old_post, limit=3)
 
             news_input = _history_to_steps(history_data)
             news_input.append(
@@ -943,8 +747,6 @@ def ask_gemini():
                 return "No update"
 
             print("plain ans for first chat", response_text)
-            time.sleep(3)
-
             extract_interaction = client.interactions.create(
                 model=model,
                 input=f"Format this news into JSON: {response_text}",
@@ -986,10 +788,7 @@ def ask_gemini():
         return jsonify({"status": "success", "reply": chatAi()})
 
     except Exception as e:
-        print("--- FULL ERROR START ---")
-        traceback.print_exc()
-        print("--- FULL ERROR END ---")
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return _gemini_error_response(e, "MGY news generation")
 
 
 @gemini_bp.route("/upload", methods=["POST"])
@@ -1026,6 +825,4 @@ def file_store_upload():
         )
 
     except Exception as e:
-        print(f"Upload Error: {str(e)}")
-        traceback.print_exc()
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return _gemini_error_response(e, "Gemini file upload")
