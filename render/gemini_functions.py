@@ -537,7 +537,7 @@ def _pixabay_search_hits(query):
 def _resolve_post_image(post, recent_news=None):
     """Find a relevant Pixabay photo, host it on Cloudinary, and return attribution."""
     fallback = {
-        "url": "img/mwflag.png",
+        "url": "https://res.cloudinary.com/dlnnjv1ca/image/upload/v1795939000/mgy/posts/pixabay_5c91bbd6a4c7546fa8848ea5.jpg",
         "credit": "",
         "source_url": "",
         "provider": "MGY fallback",
