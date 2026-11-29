@@ -1,4 +1,4 @@
-google-genai
+google-genai>=3.2.0
 flask
 flask-cors
 python-dotenv
