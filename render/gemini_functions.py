@@ -28,6 +28,7 @@ __all__ = [
     "microsoft_office_lessons",
     "ask_gemini",
     "file_store_upload",
+    "firebase_init"
 ]
 
 
@@ -53,7 +54,7 @@ def _resolve_model(model=None):
     return model
 
 
-def _firebase_init():
+def firebase_init():
     """Initialize Firebase only when the main Flask app has not done so."""
     if not firebase_admin._apps:
         config_json = os.getenv("FIREBASE_CONFIG")
@@ -767,7 +768,7 @@ def microsoft_office_lessons():
             + syt_inst
         )
 
-        _firebase_init()
+        firebase_init()
         ref = db.reference("history")
         history_data = ref.get()
         post_ref = db.reference("post")
@@ -905,7 +906,7 @@ def ask_gemini():
                     return obj
                 return reply_text
 
-            _firebase_init()
+            firebase_init()
             ref = db.reference("history")
             history_data = ref.get()
             post_ref = db.reference("post")
