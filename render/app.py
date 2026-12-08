@@ -95,8 +95,53 @@ def login():
             return (jsonify({'error': str(e)}), 500)
     else:
         return (jsonify({'error': 'Invalid credentials'}), 401)
+        
+@app.route('/get_course_application_data', methods=['POST'])
+def get_application_form_data():
+     data = request.get_json(silent=True)
 
+    if not isinstance(data, dict):
+        return jsonify({
+            'status': 'error',
+            'message': 'Invalid JSON data.'
+        }), 400
 
+    application_type = data.get("applicationType")
+    course_id = data.get("course_id")
+    access_key = data.get("access_key")
+    applications_type = ["course_application"]
+    applications_id  = ["MGY_PY0"]
+    access_keys  = ["MGY_course_application_mgy"]
+
+  
+    if not access_key or access_key not in access_keys or not application_type or application_type not in applications_type or not course_id or course_id not in applications_id:
+        return jsonify({
+            'status': 'error',
+            'message': 'Missing application type, course ID, or application ID.'
+        }), 400
+
+    try:
+        firebase_init()
+
+        appl_ref = db.reference(
+            f"{application_type}/{course_id}"
+        )
+
+        db_data = appl_ref.get()
+
+        return jsonify({
+            'status': 'success',
+            'reply': db_data
+        }), 200
+
+    except Exception as e:
+        traceback.print_exc()
+
+        return jsonify({
+            'status': 'error',
+            'message': 'Failed to get application  data.'
+        }), 500
+    
 @app.route('/course-application', methods=['POST'])
 def course_application():
     data = request.get_json(silent=True)
