@@ -98,7 +98,7 @@ def login():
         
 @app.route('/get_course_application_data', methods=['POST'])
 def get_application_form_data():
-     data = request.get_json(silent=True)
+    data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         return jsonify({
