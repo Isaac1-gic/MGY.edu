@@ -123,7 +123,7 @@
         
         async function redirect(){
             const url_data = loadCourseFromUrl()
-            if url_data.courseId && url_data.id && url_data.code{
+            if (url_data.courseId && url_data.id && url_data.code){
                 const json = JSON.stringify(url_data, null, 2);
         
                 const resp = await fetch(
@@ -145,6 +145,8 @@
             }
             
         }
+
+        redirect()
     </script>
 </body>
 </html>
