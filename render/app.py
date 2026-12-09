@@ -229,7 +229,7 @@ def class_redirect():
     st_id_ref = st_id.replace(courseId,"/")
     firebase_init()
 
-    st_ref = db.reference(f"course_application/{class_content["course_id"]}/attendance/{st_id_ref}")
+    st_ref = db.reference(f"course_application/{courseId}/attendance/{st_id_ref}")
     class_code_db = st_ref.get()
     if isinstance(class_code_db,int) and int(class_code) == int(class_code_db) and (int(time.time()) * 1000) - int(class_code_db) <= 30*1000*60:
         st_ref.set("attend")
