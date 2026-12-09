@@ -312,7 +312,7 @@ def createClassLink(class_content,instructor_key):
         if user_msg_key in instructor_msgBox_links:
             pass
             
-        elif f"{st["userKey"]}-{instructor_key}":
+        elif f"{st["userKey"]}-{instructor_key}" in instructor_msgBox_links:
             user_msg_key = f"{st["userKey"]}-{instructor_key}"
             
         else:
