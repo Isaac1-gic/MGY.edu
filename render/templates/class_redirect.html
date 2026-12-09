@@ -115,8 +115,8 @@
         function loadCourseFromUrl() {
             const params = new URLSearchParams(window.location.search);
             return {
-                id: params.get('courseId') || null,
-                name: params.get('id') || null,
+                courseId: params.get('courseId') || null,
+                id: params.get('id') || null,
                 code: params.get('code') || null
             };
         }
