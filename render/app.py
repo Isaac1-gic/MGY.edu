@@ -205,6 +205,7 @@ def c_redirect():
         code=request.args.get('code')
     )
 
+
 @app.route('/class_redirect', methods=['POST'])
 def class_redirect():
     data = request.get_json(silent=True)
@@ -219,41 +220,61 @@ def class_redirect():
     class_code = data.get("code")
     st_id = data.get("id")
 
-  
     if not courseId or not class_code or not st_id:
         return jsonify({
             'status': 'error',
             'message': 'Missing data.'
         }), 400
-        
-    st_id_ref = st_id.replace(courseId,"/")
+
+    st_id_ref = st_id.replace(courseId, "/")
+
     firebase_init()
 
-    st_ref = db.reference(f"course_application/{courseId}/attendance/{st_id_ref}")
+    st_ref = db.reference(
+        f"course_application/{courseId}/attendance/{st_id_ref}"
+    )
     class_code_db = st_ref.get()
 
-	st__ref = st__ref.split("/")[0]
-	attendance = [i for i in st__ref.get()]
-    if isinstance(class_code_db,int) and int(class_code) == int(class_code_db) and (int(time.time()) * 1000) - int(class_code_db) <= 30*1000*60 and not "missed" in attendance:
+    st = st_id_ref.split("/")
+    stRef = db.reference(
+        f"course_application/{courseId}/attendance/{st[0]}"
+    )
+
+    attendance_data = stRef.get() or {}
+    attendance = list(attendance_data.values()) if isinstance(attendance_data, dict) else []
+
+    if (
+        isinstance(class_code_db, int)
+        and int(class_code) == class_code_db
+        and (int(time.time()) * 1000) - class_code_db <= 30 * 1000 * 60
+        and "missed" not in attendance
+    ):
         st_ref.set("attend")
-    elif (isinstance(class_code_db,str) and class_code_db == "attend") and not "missed" in attendance:
+
+    elif (
+        isinstance(class_code_db, str)
+        and class_code_db == "attend"
+        and "missed" not in attendance
+    ):
         pass
+
     else:
-		st_ref.set("missed")
-			
+        st_ref.set("missed")
+
         return jsonify({
             'status': 'error',
             'message': 'You have missed a class'
         }), 400
-        
 
-    
-    class_links_ref = db.reference(f"course_application/{courseId}/class_links/{class_code}")
+    class_links_ref = db.reference(
+        f"course_application/{courseId}/class_links/{class_code}"
+    )
+
     return jsonify({
         'status': 'success',
-         "url": class_links_ref.get()
+        'url': class_links_ref.get()
     }), 200
-    
+
     
 @app.route('/createClassLink', methods=['POST'])
 def check_instr():
