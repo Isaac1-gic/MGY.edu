@@ -13,6 +13,7 @@ from typing import List
 from io import BytesIO
 import json
 import time
+from random import randint
 import traceback
 import firebase_admin
 from firebase_admin import auth, credentials, db, messaging
@@ -195,6 +196,151 @@ def get_application_form():
         course=request.args.get('course')
     )
     
+@app.route("/class_redirect")
+def c_redirect():
+    return render_template(
+        'class_redirect.html',
+        courseId=request.args.get('courseId'),
+        id=request.args.get('id'),
+        code=request.args.get('code')
+    )
+
+@app.route('/class_redirect', methods=['POST'])
+def class_redirect():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            'status': 'error',
+            'message': 'Invalid JSON data.'
+        }), 400
+
+    courseId = data.get("courseId")
+    class_code = data.get("code")
+    st_id = data.get("id")
+
+  
+    if not courseId or not class_code or not st_id:
+        return jsonify({
+            'status': 'error',
+            'message': 'Missing data.'
+        }), 400
+        
+    st_id_ref = st_id.replace(courseId,"/")
+    firebase_init()
+
+    st_ref = db.reference(f"course_application/{class_content["course_id"]}/attendance/{st_id_ref}")
+    class_code_db = st_ref.get()
+    if isinstance(class_code_db,int) and int(class_code) == int(class_code_db) and (int(time.time()) * 1000) - int(class_code_db) <= 30*1000*60:
+        st_ref.set("attend")
+    elif isinstance(class_code_db,str) or class_code_db == "attend":
+        pass
+    else:
+        return jsonify({
+            'status': 'error',
+            'message': 'You have missed a class'
+        }), 400
+        
+
+    
+    class_links_ref = db.reference(f"course_application/{courseId]}/class_links/{class_code}")
+    return jsonify({
+        'status': 'success',
+         "url": class_links_ref.get()
+    }), 200
+    
+    
+@app.route('/createClassLink', methods=['POST'])
+def check_instr():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            'status': 'error',
+            'message': 'Invalid JSON data.'
+        }), 400
+
+    class_content = data.get("class_content")
+    instructor_key = data.get("instructor_key")
+    inst_id = data.get("id")
+
+  
+    if not class_content or not instructor_key or not inst_id not os.environ.get(str(instructor_key)) == str(inst_id):
+        return jsonify({
+            'status': 'error',
+            'message': 'Missing data.'
+        }), 400
+
+    createClassLink(class_content,instructor_key)
+    return jsonify({
+        'status': 'success',
+        'message': 'Class created.'
+    }), 200
+    
+def createClassLink(class_content,instructor_key):
+    firebase_init()
+    shortlist_ref = db.reference(f'course_application/{class_content["course_id"]}/shortlist')
+    shortlist = shortlist_ref.get()
+    
+    #get Instructor_msgBox_links
+    instructor_ref = db.reference(f'users/{instructor_key}')
+    instructor = instructor_ref.get()
+    instructor_msgBox_links = instructor["messageBox"]
+    instructor_msgBox_ref = db.reference(f'users/{instructor_key}/messageBox')
+    instructor = instructor["userInfo"]
+
+    code = int(time.time()) * 1000
+    autoMsg = {
+        		"chatId": code,
+				"imgUrl": instructor.get("profile-img-preview","android-chrome-192x192.png1776856358198"),
+				"prompt": "intro",
+                "imgUrl": class_content['imgUrl'],
+                "pdfUrl": class_content["pdfUrl"],
+				"senderId": instructor["username"],
+				"types": [
+                    "imageMsg",
+					"textMsg",
+                    "pdfMsg"
+				],
+				"userkey": instructor_key
+            }
+    #loop each student
+    for st in shortlist:
+        user_msg_key = f"{instructor_key}-{st["userKey"]}"
+        #get/set msgBox link 
+        
+        if user_msg_key in instructor_msgBox_links:
+            pass
+            
+        elif f"{st["userKey"]}-{instructor_key}":
+            user_msg_key = f"{st["userKey"]}-{instructor_key}"
+            
+        else:
+            st_ref = db.reference(f'users/{st["userKey"]}/messageBox')
+            st_msgBox_links = st_ref.get()
+            st_msgBox_links = {} if isinstance(st_msgBox_links,str)  else st_msgBox_links
+            instructor_msgBox_links = {} if isinstance(instructor_msgBox_links,str)  else instructor_msgBox_links
+            instructor_msgBox_links[user_msg_key] = st['name']
+            instructor_msgBox_ref.set(instructor_msgBox_links)
+            st_msgBox_links[user_msg_key] = instructor["username"]
+            st_ref.set(st_msgBox_links)
+            
+            
+        #create msg
+        st_id = randint(0,1000)
+        intro = f"""{class_content['title']}\n\n{class_content["intro"]}\n\n[👉 **Let\'s go**](https://mgy-edu.onrender.com/class_redirect?courseId={class_content["course_id"]}&code={code}&id={st["userKey"]}{class_content["course_id"]}{st_id})"""
+        autoMsg["prompt"] = intro
+
+        #add msg to msgBox
+        msg_box_ref = db.reference(f"messages/{user_msg_key}")
+        msg_box_ref.push(autoMsg)
+        attendance_ref = db.reference(f"course_application/{class_content["course_id"]}/attendance/{st["userKey"]}/{st_id}")
+        attendance_ref.set(code)
+        class_links = db.reference(f"course_application/{class_content["course_id"]}/class_links/{code}")
+        class_links.set(class_content["class_link"])
+
+
+
 @app.route('/update/<id>')
 def show_update(id):
     firebase_init()
