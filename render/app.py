@@ -265,7 +265,7 @@ def check_instr():
     inst_id = data.get("id")
 
   
-    if not class_content or not instructor_key or not inst_id or not os.environ.get(str(instructor_key)) == str(inst_id):
+    if not class_content or not instructor_key or not inst_id or not os.environ.get(str("instructor_key")) == str(inst_id):
         return jsonify({
             'status': 'error',
             'message': 'Missing data.'
