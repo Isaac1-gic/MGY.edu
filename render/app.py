@@ -294,9 +294,11 @@ def createClassLink(class_content,instructor_key):
         		"chatId": code,
 				"imgUrl": instructor.get("profile-img-preview","android-chrome-192x192.png1776856358198"),
 				"prompt": "intro",
-                "imgUrl": class_content['imgUrl'],
+                "imageUrl": class_content['imgUrl'],
                 "pdfUrl": class_content["pdfUrl"],
 				"senderId": instructor["username"],
+				"fileName": class_content["fileName"],
+				"metadata": 1.2,
 				"types": [
                     "imageMsg",
 					"textMsg",
