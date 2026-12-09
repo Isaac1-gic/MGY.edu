@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#063f36">
+    <meta name="description" content="MGY course application form">
+    <title>Class redirect | MGY</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/course-application.css') }}">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="https://mgy.web.app" aria-label="MGY home">
+            <span class="brand-mark" aria-hidden="true">MGY</span>
+            <span class="brand-copy">
+                <strong>Malawian Genius Youth</strong>
+                <small>Learn. Build. Innovate.</small>
+            </span>
+        </a>
+        <a class="back-link" href="https://mgy.web.app">Back to MGY</a>
+    </header>
+
+    <main class="page-shell">
+        <section class="intro" aria-labelledby="page-title">
+            
+        </section>
+
+        <form id="courseApplicationForm" novalidate>
+            <section class="form-section" aria-labelledby="course-section-title">
+                <div class="section-heading">
+                    <span class="section-number"></span>
+                    <div>
+                        <h2 id="course-section-title">You are being redirected to class...</h2>
+                        <p>If you are stuck here. Please <a class="back-link" href="https://wa.me/265986124706">Contact Us</a></p>
+                    </div>
+                </div>
+                
+            </section>
+
+            
+
+            <section class="form-section rules-section" aria-labelledby="rules-section-title">
+                <div class="section-heading">
+                    <span class="section-number">02</span>
+                    <div>
+                        <h2 id="rules-section-title">Rules and regulations</h2>
+                        <p>These was expectations before submitting your application.</p>
+                    </div>
+                </div>
+                <div class="policy-draft-note">
+                    <strong>Read carefully so that nothing will go against you.</strong>
+                </div>
+                <div class="rules-list">
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">01</span>
+                        <div><h3>Honesty and accurate information</h3><p>Applicants must provide truthful information. False, misleading or impersonated applications may be rejected.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">02</span>
+                        <div><h3>Respectful participation</h3><p>Students are expected to communicate respectfully with instructors, administrators and other learners. Harassment, discrimination, threats and abusive conduct are not acceptable.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">03</span>
+                        <div><h3>Attendance and course work</h3><p>Students should make a reasonable effort to attend learning activities, complete assigned work and communicate when they cannot participate.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">04</span>
+                        <div><h3>Academic integrity</h3><p>Submitted work should represent the student's own effort. Any use of external sources or AI assistance must follow the instructions given by the course facilitator.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">05</span>
+                        <div><h3>Responsible use of MGY resources</h3><p>Course materials, accounts and communication spaces must be used for learning and other authorised MGY activities. Students must not attempt to disrupt, damage or gain unauthorised access to systems.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">06</span>
+                        <div><h3>Privacy and safety</h3><p>Students should protect their login details and respect other people's personal information. Private messages, images or contact details must not be shared without permission.</p></div>
+                    </article>
+                    <article class="rule-item">
+                        <span class="rule-icon" aria-hidden="true">07</span>
+                        <div><h3>Breaches and consequences</h3><p>Reported concerns may be reviewed by MGY administrators. Depending on the approved MGY policy and seriousness of the issue, responses may include guidance, a warning, suspension or removal from a course.</p></div>
+                    </article>
+                    <article class="rule-item fee-rule-item">
+                        <span class="rule-icon" aria-hidden="true">08</span>
+                        <div>
+                            <h3>Course fees, examinations and penalties</h3>
+                            <div class="fee-details">
+                                <p><strong>MGY courses are free.</strong> Students do not pay tuition or course-access fees. Do not pay anyone for access to MGY lessons. The only payments are the examination fees and penalties explained below.</p>
+                                <ul>
+                                    <li><strong>Examination fee:</strong> K2,000 for each examination.</li>
+                                    <li><strong>Missed lesson penalty:</strong> K500 for each scheduled lesson a student fails to attend.</li>
+                                    <li><strong>Late assessment penalty:</strong> K500 for each assessment submitted after its stated deadline. Each missed lesson and each late assessment is a separate incident and attracts its own K500 penalty.</li>
+                                    <li><strong>Supplementary examination:</strong> A student who scores 50% or below in an examination must pay K2,500 to sit for the supplementary examination.</li>
+                                </ul>
+                                <p><strong>If the supplementary examination is also failed:</strong> The student must either wait for the next intake to repeat the course, or stop attending lessons temporarily and study the course material independently. When adequately prepared, the student may request to rejoin the examination process at a fee of K2,000 for each examination.</p>
+                                <p>A student rejoining through this arrangement is responsible for independently studying all lessons covered during their absence, including content taught to the next intake. They should make sure they have caught up before requesting a rejoining examination.</p>
+                                <p><strong>Use of payments:</strong> All examination fees and penalties collected are used to support the availability and continued delivery of MGY lessons and learning activities.</p>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+
+                
+            </section>
+        </form>
+
+        <section id="jsonResult" class="result-section" aria-labelledby="result-title" hidden>
+        </section>
+
+        <footer class="site-footer">
+            <span>MGY · Malawian Genius Youth</span>
+            <span>Course class redirection</span>
+        </footer>
+    </main>
+    <script>
+        function loadCourseFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            return {
+                id: params.get('courseId') || null,
+                name: params.get('id') || null,
+                code: params.get('code') || null
+            };
+        }
+        
+        async function redirect(){
+            const url_data = loadCourseFromUrl()
+            if url_data.courseId && url_data.id && url_data.code{
+                const json = JSON.stringify(url_data, null, 2);
+        
+                const resp = await fetch(
+                    '/class_redirect',
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: json
+                    }
+                );
+        
+                if (!resp.ok) {
+                    throw new Error(`Server responded with status ${resp.status}`);
+                }
+                const data = await response.json();
+                window.location.replace(data.class_url)
+            }
+            
+        }
+    </script>
+</body>
+</html>
