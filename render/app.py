@@ -231,11 +231,16 @@ def class_redirect():
 
     st_ref = db.reference(f"course_application/{courseId}/attendance/{st_id_ref}")
     class_code_db = st_ref.get()
-    if isinstance(class_code_db,int) and int(class_code) == int(class_code_db) and (int(time.time()) * 1000) - int(class_code_db) <= 30*1000*60:
+
+	st__ref = st__ref.split("/")[0]
+	attendance = [i for i in st__ref.get()]
+    if isinstance(class_code_db,int) and int(class_code) == int(class_code_db) and (int(time.time()) * 1000) - int(class_code_db) <= 30*1000*60 and not "missed" in attendance:
         st_ref.set("attend")
-    elif isinstance(class_code_db,str) or class_code_db == "attend":
+    elif (isinstance(class_code_db,str) and class_code_db == "attend") and not "missed" in attendance:
         pass
     else:
+		st_ref.set("missed")
+			
         return jsonify({
             'status': 'error',
             'message': 'You have missed a class'
