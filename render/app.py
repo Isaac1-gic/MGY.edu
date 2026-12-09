@@ -243,7 +243,7 @@ def class_redirect():
         
 
     
-    class_links_ref = db.reference(f"course_application/{courseId]}/class_links/{class_code}")
+    class_links_ref = db.reference(f"course_application/{courseId}/class_links/{class_code}")
     return jsonify({
         'status': 'success',
          "url": class_links_ref.get()
@@ -265,7 +265,7 @@ def check_instr():
     inst_id = data.get("id")
 
   
-    if not class_content or not instructor_key or not inst_id not os.environ.get(str(instructor_key)) == str(inst_id):
+    if not class_content or not instructor_key or not inst_id or not os.environ.get(str(instructor_key)) == str(inst_id):
         return jsonify({
             'status': 'error',
             'message': 'Missing data.'
