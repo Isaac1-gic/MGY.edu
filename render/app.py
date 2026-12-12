@@ -157,7 +157,7 @@ def course_application():
     course = data.get("course")
     application_id = data.get("applicationId")
     applications_type = ["course_application"]
-    applications_id  = ["MGY_PY0"]
+    applications_id  = ["MGY_PY1"]
 
   
     if not application_type or not isinstance(course, dict) or not course.get("id") or not application_id or application_type not in applications_type or course.get("id") not in applications_id:
